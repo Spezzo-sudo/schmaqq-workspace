@@ -7,7 +7,8 @@ import {randomUUID} from 'node:crypto';
 import {createStudioServer} from './server.mjs';
 import {createInvite,openStore} from './store.mjs';
 import {listWorkspaces,validScope} from './workspaces.mjs';
-import {developmentJob} from '../app/development-request.ts';
+// The request the app sends: preparing and inspecting work on the repository, not a working copy.
+const developmentJob=input=>({action:'job',...input,worktree:['inspect','prepare','integrate'].includes(input.operation)?undefined:input.worktree||undefined,source:input.source||undefined});
 
 test('persistent workspaces: two owners, atomic reservations, archive, revisions and task assignment',async()=>{
  const root=mkdtempSync(path.join(os.tmpdir(),'studio-workspaces-')),filename=path.join(root,'data.sqlite'),origin='http://127.0.0.1:44322';

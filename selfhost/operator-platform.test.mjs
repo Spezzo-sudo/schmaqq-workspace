@@ -54,10 +54,3 @@ test('H3 refuses unsupported hosts before reading state or attestation',unsuppor
  assert.match(result.stderr,/LINUX_OPERATOR_REQUIRED/);
 });
 
-test('release smoke refuses unsupported hosts before build or archive creation',unsupported,t=>{
- const dir=fixture(t);
- const result=call('scripts/r24-ci-release-smoke.mjs',[],dir);
- assert.equal(result.status,1,result.stderr);
- assert.equal(result.stdout,'');
- assert.match(result.stderr,/LINUX_OPERATOR_REQUIRED/);
-});

@@ -1,43 +1,41 @@
 # Arbeitsliste SCHMAQQ Studio
 
-Stand 19.11.2026. Eine Liste für alle (Marco, Markus, Claude Code, Codex). Immer nur **eine** Aufgabe „in Arbeit“.
-Verbindlich bleiben [OBERFLAECHE.md](OBERFLAECHE.md) und [CONCEPT_MESSENGER.md](CONCEPT_MESSENGER.md);
-Übergabe: [HANDOFF.md](HANDOFF.md); Belege: [STATUS.json](STATUS.json). Die alte Liste liegt in `docs/archive/WORKLIST-20261119.md`.
+Stand 08.12.2026. Eine Liste für alle (Marco, Markus, Claude Code, Codex). Die alte Liste liegt in
+`docs/archive/WORKLIST-20261208.md`. Verbindlich bleiben [OBERFLAECHE.md](OBERFLAECHE.md) und [DECISIONS.md](DECISIONS.md).
 
-Ablauf je Aufgabe: zuerst in OBERFLAECHE.md / DECISIONS.md eintragen, dann auf einem Branch von `main` bauen,
-`node selfhost/verify.mjs` mit Node ≥ 24.15 (Studio-Node: `/opt/schmaqq-studio/runtime/node/bin/node`), Pull Request,
-Marco gibt frei, Deploy nach [OPERATIONS.md](OPERATIONS.md).
+**Leitlinie (Marco, 08.12.2026): erst abspecken, dann polieren.** Bis Phase 4 einmal echt durchgelaufen ist, kommen keine
+neuen Funktionen dazu. Jede Phase ist ein eigenes Paket: prüfen (`node selfhost/verify.mjs`), übernehmen, online, kurz melden.
 
-## In Arbeit
+## Phase 1 – Altlasten raus (für Nutzer unsichtbar)
+- ✅ Alte Oberfläche `app/`, `components/` und der frühere Website-Baukasten gelöscht (rund 10.000 Zeilen, 600 Pakete weniger).
+- ☐ Server-Funktionen, die die App nicht mehr aufruft, einzeln prüfen und entfernen (alter GitHub-Login, Übung, Datei-Editor,
+  alter Chat). Der Anschluss an ChatGPT/Claude bleibt.
+- ☐ Dienste auf dem Server: alte Vorschauen (PR16, PR17, R25) und kaputte Dienste abschalten.
+- ☐ Alte Studio-Ordner in `/root` (49, rund 112 MB): Liste an Marco, neueste Sicherung bleibt.
+- ☐ Offene Korrektur #144 (Zentrale ohne Agenten-Dienst) prüfen und übernehmen.
 
-**Die Kette Herr Grau → Kollege schließen** (Befund 19.11.2026, Projekt „Wo stehen wir“):
-1. ✅ (Branch) Antwort eines Kollegen auf eine Agenten-Aufgabe = Ergebnis der Aufgabe, Status „Zum Freigeben“; Herr Grau fasst nicht extra zusammen.
-2. ✅ (Branch) Im Projektchat steht pro Aufgabe nur **eine kurze Zeile** („Mika hat geliefert · Öffnen ›“), nie der ganze Text.
-3. ✅ (Branch) Herr Grau sagt nur zu, was Studio kann (kein „ich unterhalte mich mit Mika“, sondern „ich gebe Mika eine Aufgabe, tippe auf Annehmen“).
-4. ✅ (Branch) Wer auf die Nachricht eines Agenten antwortet, holt diesen Agenten (kein @ nötig).
-5. ✅ (Branch) „Team erweitern“ steht fest neben „Team“. Doppelte Linie und mitwandernde Kopfzeile: Ursache war die zusammengedrückte Kopfzeile, behoben.
+## Phase 2 – Agenten: Jobs und Einweisung
+- ☐ Fünf Jobs statt acht: Leitung, Entwicklung (mit Oberflächen), Recherche (mit Strategie), Prüfung (mit Sicherheit),
+  Text und Gestaltung. Kundendienst entfällt. Wer schon eingestellt ist, bleibt.
+- ☐ Fester Einweisungszettel pro Job: wer, was er liefert, was er nicht tut, Werkzeuge und wann, wann fertig;
+  Charakter höchstens zwei Sätze, nur Ton. Herr Grau behält seinen Humor: erst Inhalt, dann Spruch.
+- ☐ Kein „Ich übernehme“ ohne Folge: zusagen nur, was in derselben Antwort kommt oder was Studio danach wirklich auslöst.
+- ☐ In einer Aufgabe bekommt der Agent das ganze Gespräch der Aufgabe, nicht nur die letzten 10 gekürzten Nachrichten.
+- ☐ „Agent fragt Agent“ vorerst aus (die Antwort kommt beim Fragenden nie an).
+- ☐ Prüffragen pro Job, die bei jeder Änderung laufen.
 
-## Plan „Agenten voll einstellbar, Übergabe, Fortsetzen“ (Stand 20.11.2026)
-- ✅ Phase 1 (live): Modell und Denkstufe pro Agent, Modellkatalog in der App. Offen darin: eigenes Foto, Rolle ändern, Rechte für den Admin.
-- ✅ Phase 3 (Branch): Übergabepaket mit Gespräch der Aufgabe.
-- ❌ Phase 0: Messung mit echtem Lauf. Braucht Test-Repository und ChatGPT-Verbindung von Marco.
-- ✅ Phase 2 (Branch): Verbrauch pro Lauf speichern, Summe pro Aufgabe anzeigen (ungetestet mit echtem Codex-Lauf, das Format ist aus der Doku). Offen: Übersicht über Zeit. ❌ Phase 4: Fortsetzen derselben Sitzung (nur selbe Person und Aufgabe). Phase 5: Anmeldung erklären.
-- ✅ **Chat-Anmeldung selbst verbinden** (Beschluss 20.11.): gebaut mit Plätzen (siehe DECISIONS und `docs/ENTWURF_CHAT_ANMELDUNG.md`). Offen: mit einer zweiten Person von Anfang bis Ende testen; Trennen; mehr als 10 Plätze per `hermes-slots.sh <Anzahl>`.
+## Phase 3 – Oberfläche schlanker
+- ☐ Start: drei Bereiche (Wartet auf dich · Läuft gerade · Projekte). Kontingent, Verbrauch, 7 Tage nach Mein Konto.
+- ☐ Testaufgaben „TEST UX …“ sowie die Projekte „Probeprojekt“ und „Übung – Analyse“ archivieren (nicht löschen).
+- ☐ OBERFLAECHE.md an Phase 2 und 3 anpassen und kürzen.
 
-## Danach: einmal den echten Ablauf durchspielen (Marco und Claude gemeinsam)
+## Phase 4 – Einmal echt durchspielen (Marco und Claude zusammen)
+- ☐ Kleines Testprojekt: Ziel → Herr Grau plant → Otto ändert Code → Prüfung → Freigeben → online.
+  Braucht von Marco: „ChatGPT fürs Programmieren“ verbinden und ein leeres Projekt auf GitHub.
+  Repariert wird nur, was dabei hakt.
 
-Noch nie in echt gelaufen: Programmierlauf von Otto · Ansehen → Freigeben → Übernehmen mit echtem Code ·
-Arbeitsplatz automatisch einrichten (auch leeres Repository) · „Bei uns ansehen“ mit echtem Projekt ·
-Menü und Zurück-Taste auf einem echten Android-Gerät (Brave).
-
-## Offene Punkte
-
-- **Aufräumen GitHub:** 46 alte offene Pull Requests (Entwürfe von Oktober/November, #122/#126 überholt) schließen, danach
-  etwa 116 Branches prüfen. Schließen ist nötig, Löschen erst nach Prüfung. Braucht Marcos Ok.
-- **Deploy:** Beim Neustart meldet der Agenten-Dienst „Studio backend temporarily unavailable“. Prüfen, ob dabei laufende Aufträge verloren gehen.
-- **Passwort-Mail** online einrichten und testen, bevor die Passwort-Änderung freigegeben wird.
+## Phase 5 – Beschreibungen ausmisten
+- ☐ Im Blick bleiben nur: OBERFLAECHE, DECISIONS, WORKLIST, ANLEITUNG, OPERATIONS, SECURITY. Der Rest geht nach `docs/archive/`.
 
 ## Später (vereinbart, nicht im Bau)
-
-GitHub-Organisation · Eigener Hoster · Hilfe-Bot · weitere Modelle · Agenten-Zugang für Markus · eigener PC als Arbeitsort
-(Einzelheiten in HANDOFF.md und CONCEPT_MESSENGER.md).
+GitHub-Organisation · eigener Hoster · weitere Modelle · eigener PC als Arbeitsort · Agenten-Zugang für Markus.
