@@ -17,6 +17,10 @@ import {fileURLToPath} from 'node:url';
 import {findPrograms} from '../../project-plan.mjs';
 
 export const JOB_USER='schmaqq-job',JOB_GROUP='schmaqq-jobs';
+/** Live previews run as their own user. A preview is project code that keeps running while other jobs start; with the
+ *  same user as a code run it could read that run's files through /proc/<pid>/root (ProtectProc only hides other
+ *  users' processes), including the member's ChatGPT sign-in. It shares only the group, so it can read the copy. */
+export const LIVE_USER='schmaqq-live';
 const NODE_DIR='/usr/local/lib/schmaqq-worker/node/bin';
 const PROXY='http://127.0.0.60:3128';
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -82,7 +86,7 @@ export function jobUnitArgs({unit,dir,argv,timeoutMs,serve,network='proxy',codex
  const isolated=network==='private'&&!serve;
  const net=isolated?['PrivateNetwork=yes']:['IPAddressDeny=any',serve?`IPAddressAllow=127.0.0.60/32 ${LIVE_SOURCE}/32`:'IPAddressAllow=127.0.0.60/32'];
  const p=[
-  `User=${JOB_USER}`,`Group=${JOB_GROUP}`,'UMask=0002',
+  `User=${serve?LIVE_USER:JOB_USER}`,`Group=${JOB_GROUP}`,'UMask=0002',
   'NoNewPrivileges=yes','CapabilityBoundingSet=','RestrictSUIDSGID=yes','LockPersonality=yes','RestrictRealtime=yes','RestrictNamespaces=yes',
   'SystemCallArchitectures=native','SystemCallFilter=@system-service',
   'ProtectSystem=strict','ProtectHome=yes','PrivateTmp=yes','PrivateDevices=yes','ProtectKernelTunables=yes','ProtectKernelModules=yes',

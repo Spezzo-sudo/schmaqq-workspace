@@ -168,3 +168,13 @@ test('code runs: Otto\'s model and thinking level from the profile reach Codex a
  for(const model of ['x"; rm','a b','--flag','',' ','x\n','../x'])if(model!=='')assert.throws(()=>codexExecArgv('/c/codex','/w','x',{model}),/invalid model/,JSON.stringify(model));
  for(const effort of ['HIGH','hi gh','x"','1','toolongeffortvalue'])assert.throws(()=>codexExecArgv('/c/codex','/w','x',{effort}),/invalid effort/,effort);
 });
+
+test('a live preview runs as its own user, never as the user of code runs (no reach into their /proc or sign-in)',()=>{
+ const props=a=>a.filter((x,i)=>a[i-1]==='-p');
+ const live=props(jobUnitArgs({unit:'schmaqq-live-a',dir:'/var/lib/schmaqq-worker/state/worktrees/p-1',argv:['/usr/bin/true'],timeoutMs:600000,serve:{port:4500}}));
+ const job=props(jobUnitArgs({unit:'schmaqq-job-a',dir:'/var/lib/schmaqq-worker/state/worktrees/p-1',argv:['/usr/bin/true'],timeoutMs:600000}));
+ const codex=props(jobUnitArgs({unit:'schmaqq-job-b',dir:'/var/lib/schmaqq-worker/codex/m',argv:['/usr/bin/true'],timeoutMs:600000,codexHome:'/var/lib/schmaqq-worker/codex/m'}));
+ assert.ok(live.includes('User=schmaqq-live')&&live.includes('Group=schmaqq-jobs'));
+ assert.ok(job.includes('User=schmaqq-job')&&codex.includes('User=schmaqq-job'));
+ assert.ok(!live.includes('User=schmaqq-job'));
+});

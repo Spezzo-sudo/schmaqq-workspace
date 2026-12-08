@@ -18,12 +18,17 @@ MOUNT_UNIT='var-lib-schmaqq\x2dworker.mount'
 # 1. Unprivileged accounts without login shell. Jobs run as schmaqq-job; the worker shares
 #    only the group schmaqq-jobs with it, so both can read and write a copy - nothing else.
 JOB_USER=schmaqq-job; JOB_GROUP=schmaqq-jobs
+# Live previews run as their own user (same group), so a running preview cannot reach a code run's files or sign-in.
+LIVE_USER=schmaqq-live
 id -u "$WORKER" >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin "$WORKER"
 getent group "$JOB_GROUP" >/dev/null || groupadd --system "$JOB_GROUP"
 id -u "$JOB_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin -g "$JOB_GROUP" "$JOB_USER"
+id -u "$LIVE_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin -g "$JOB_GROUP" "$LIVE_USER"
 usermod -aG "$JOB_GROUP" "$WORKER"
 if id -nG "$WORKER" | tr ' ' '\n' | grep -vqxE "$WORKER|$JOB_GROUP"; then echo "Worker account has extra groups; refusing." >&2; exit 1; fi
 if id -nG "$JOB_USER" | tr ' ' '\n' | grep -vqx "$JOB_GROUP"; then echo "Job account has extra groups; refusing." >&2; exit 1; fi
+if id -nG "$LIVE_USER" | tr ' ' '\n' | grep -vqx "$JOB_GROUP"; then echo "Preview account has extra groups; refusing." >&2; exit 1; fi
+if [ "$(id -u "$LIVE_USER")" = "$(id -u "$JOB_USER")" ]; then echo "Preview and job account must differ; refusing." >&2; exit 1; fi
 
 # 2. Disk limit: the worker's only writable place is a fixed-size volume.
 if [ ! -f "$IMAGE" ]; then

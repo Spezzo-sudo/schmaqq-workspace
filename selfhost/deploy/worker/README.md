@@ -19,6 +19,7 @@ Studio wie jeder PC sehen und widerrufen.
 
 ## Bekannte Grenzen
 
+- Live-Vorschauen laufen als eigener Benutzer `schmaqq-live` (gleiche Gruppe), damit laufender Vorschau-Code nie an die Dateien oder die ChatGPT-Anmeldung eines Programmierlaufs kommt.
 - Projektcode läuft über den Job-Launcher als `schmaqq-job` und sieht nur seine eine Arbeitskopie
   (nicht Worker-Konfiguration, Gerätetoken oder andere Kopien). Es läuft immer nur ein Auftrag gleichzeitig.
 
