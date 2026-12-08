@@ -12,7 +12,7 @@ test('live preview unit keeps the job sandbox and opens only the preview source'
  const args=jobUnitArgs({unit:'schmaqq-live-x',dir:'/var/lib/schmaqq-worker/state/worktrees/p-1',argv:['/usr/bin/node','server.mjs'],timeoutMs:1800000,serve:{port:3000}});
  const props=args.filter((a,i)=>args[i-1]==='-p'),env=args.filter((a,i)=>args[i-1]==='-E');
  assert.ok(!args.includes('--wait'),'A live preview keeps running');
- assert.ok(props.includes('User=schmaqq-job')&&props.includes('IPAddressDeny=any'));
+ assert.ok(props.includes('User=schmaqq-live')&&props.includes('IPAddressDeny=any'),'own user for previews');
  assert.ok(props.includes('IPAddressAllow=127.0.0.60/32 127.0.0.71/32'),'Only the proxy and the preview source');
  assert.ok(props.includes('RuntimeMaxSec=1800'),'Stops by itself');
  assert.ok(env.includes('HOST=127.0.0.70')&&env.includes('PORT=3000'));

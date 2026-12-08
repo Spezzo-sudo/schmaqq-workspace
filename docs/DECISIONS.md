@@ -2,6 +2,9 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 08.12.2026 (Vorschau mit eigenem Benutzer)
+- **Sicherheitslücke geschlossen:** Eine Live-Vorschau ist Projektcode, der weiterläuft, während andere Aufträge starten. Sie lief unter demselben Benutzer wie Programmierläufe und hätte über `/proc/<pid>/root` deren Dateien lesen können, auch die ChatGPT-Anmeldung. Jetzt läuft sie als `schmaqq-live` (nur die gemeinsame Gruppe für die Arbeitskopie). Erster Schritt von Baustein F (mehrere Aufträge gleichzeitig); der Bauplan für F und D steht in der Arbeitsliste.
+
 ## 08.12.2026 (Ehrlich anzeigen, was passiert)
 - **Kein Auftrag, der nicht klappen kann:** Nimmt jemand einen Plan oder Vorschlag an und Herr Grau hat für eine Code-Aufgabe einen Entwickler genannt, startet Studio ihn nur, wenn er wirklich Code ändern kann (Projekt hat Code, ein Arbeitsplatz ist erreichbar, auf dem Team-Server ist das ChatGPT fürs Programmieren verbunden). Sonst bleibt die Aufgabe offen, er ist als vorgesehen vermerkt, und „Jetzt“ zeigt den Einrichtungsschritt, danach „<Name> beauftragen“. Kein automatischer späterer Start.
 - **Übergeben heißt in Arbeit:** Mit der Übergabe steht die Aufgabe auf „In Arbeit“; solange ein Agent in der Aufgabe beauftragt ist, gibt es kein zweites „<Name> beauftragen“.
