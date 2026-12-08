@@ -2,19 +2,22 @@ import type {Agent,Message,Run,TeamTask} from './api';
 
 // The company: the role decides the job. Same table as the server (selfhost/agent-roles.mjs); a test keeps both equal.
 export const ROLE_JOBS={code:['developer','frontend','debugger','infrastructure'],web:['researcher','strategy','knowledge'],review:['reviewer','security']} as const;
-export const TEAM_LIMIT=6;
+export const TEAM_LIMIT=5;
 
-/** Jobs the lead can hire for, with what the colleague does, in one sentence. Same list as the server's HIRABLE. */
+/** Jobs the lead can hire for (five with the lead, owner 08.12.2026), with what the colleague does. Same list as the server's HIRABLE. */
 export const JOBS:{role:string;title:string;does:string;face:string;name:string;me:string}[]=[
- {role:'developer',title:'Entwicklung',does:'Ändert den Code einer Aufgabe und sagt, was er geändert hat.',face:'otto',name:'Otto',me:'Ich ändere den Code eurer Aufgaben und sage euch, was ich geändert habe.'},
- {role:'frontend',title:'Oberflächen',does:'Baut und verbessert, was man auf dem Bildschirm sieht.',face:'mara',name:'Mara',me:'Ich baue und verbessere, was man auf dem Bildschirm sieht.'},
- {role:'researcher',title:'Recherche',does:'Sucht im Internet und antwortet mit Quellen.',face:'eule',name:'Eule',me:'Ich suche im Internet und antworte mit Quellen.'},
- {role:'reviewer',title:'Prüfung',does:'Prüft jede Änderung, bevor du sie freigibst.',face:'frau-kern',name:'Frau Kern',me:'Ich prüfe jede Änderung, bevor ihr sie freigebt.'},
- {role:'security',title:'Sicherheit',does:'Prüft Änderungen auf Sicherheitslücken.',face:'dachs',name:'Dachs',me:'Ich prüfe Änderungen auf Sicherheitslücken.'},
- {role:'strategy',title:'Strategie',does:'Recherchiert Markt und Möglichkeiten und schlägt Wege vor.',face:'fuchs',name:'Fuchs',me:'Ich recherchiere Markt und Möglichkeiten und schlage Wege vor.'},
- {role:'creative',title:'Gestaltung und Text',does:'Schreibt Texte und macht Gestaltungsvorschläge im Gespräch.',face:'nova',name:'Nova',me:'Ich schreibe Texte und mache Gestaltungsvorschläge.'},
- {role:'support',title:'Kundendienst',does:'Beantwortet Fragen und formuliert Antworten für Kunden.',face:'baer',name:'Bär',me:'Ich beantworte Fragen und formuliere Antworten für eure Kunden.'}
+ {role:'developer',title:'Entwicklung',does:'Ändert den Code einer Aufgabe, auch was man auf dem Bildschirm sieht, und sagt, was er geändert hat.',face:'otto',name:'Otto',me:'Ich ändere den Code eurer Aufgaben und sage euch, was ich geändert habe.'},
+ {role:'researcher',title:'Recherche',does:'Sucht im Internet, auch zu Markt und Möglichkeiten, und antwortet mit Quellen.',face:'eule',name:'Eule',me:'Ich suche im Internet und antworte mit Quellen.'},
+ {role:'reviewer',title:'Prüfung',does:'Prüft jede Änderung, auch auf Sicherheitslücken, bevor du sie freigibst.',face:'frau-kern',name:'Frau Kern',me:'Ich prüfe jede Änderung, bevor ihr sie freigebt.'},
+ {role:'creative',title:'Gestaltung und Text',does:'Schreibt Texte und Konzepte und macht Gestaltungsvorschläge im Gespräch.',face:'nova',name:'Nova',me:'Ich schreibe Texte und Konzepte und mache Gestaltungsvorschläge.'}
 ];
+/** The job a role belongs to (same as the server's jobKey): a frontend agent already covers development. */
+export function jobKey(role:string):string{
+ if((ROLE_JOBS.code as readonly string[]).includes(role))return 'developer';
+ if((ROLE_JOBS.web as readonly string[]).includes(role))return 'researcher';
+ if((ROLE_JOBS.review as readonly string[]).includes(role))return 'reviewer';
+ return role;
+}
 
 export type Job={lead:boolean;code:boolean;web:boolean;review:boolean;title:string;does:string};
 export function jobOf(agent:Pick<Agent,'role'|'lead'>):Job{

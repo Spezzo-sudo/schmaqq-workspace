@@ -8,21 +8,22 @@ neuen Funktionen dazu. Jede Phase ist ein eigenes Paket: prüfen (`node selfhost
 
 ## Phase 1 – Altlasten raus (für Nutzer unsichtbar)
 - ✅ Alte Oberfläche `app/`, `components/` und der frühere Website-Baukasten gelöscht (rund 10.000 Zeilen, 600 Pakete weniger).
-- ☐ Server-Funktionen, die die App nicht mehr aufruft, einzeln prüfen und entfernen (alter GitHub-Login, Übung, Datei-Editor,
-  alter Chat). Der Anschluss an ChatGPT/Claude bleibt.
-- ☐ Dienste auf dem Server: alte Vorschauen (PR16, PR17, R25) und kaputte Dienste abschalten.
-- ☐ Alte Studio-Ordner in `/root` (49, rund 112 MB): Liste an Marco, neueste Sicherung bleibt.
-- ☐ Offene Korrektur #144 (Zentrale ohne Agenten-Dienst) prüfen und übernehmen.
+- ⏸ Server-Funktionen, die die App nicht mehr aufruft: **nach Phase 4**. Alter GitHub-Login und Programmierweg sind verflochten;
+  erst der echte Durchlauf zeigt, welcher Weg gebraucht wird. Der Anschluss an ChatGPT/Claude bleibt.
+- ✅ Alte Vorschauen (PR16, PR17, R25) abgeschaltet (nicht gelöscht), kaputte Dienste bereinigt.
+- ✅ 38 alte Studio-Ordner aus `/root` in `/root/.papierkorb-studio-20261208` verschoben (Marco: „Jupp los“).
+- ✅ Korrektur #144 übernommen.
 
 ## Phase 2 – Agenten: Jobs und Einweisung
-- ☐ Fünf Jobs statt acht: Leitung, Entwicklung (mit Oberflächen), Recherche (mit Strategie), Prüfung (mit Sicherheit),
+- ✅ Fünf Jobs statt acht: Leitung, Entwicklung (mit Oberflächen), Recherche (mit Strategie), Prüfung (mit Sicherheit),
   Text und Gestaltung. Kundendienst entfällt. Wer schon eingestellt ist, bleibt.
-- ☐ Fester Einweisungszettel pro Job: wer, was er liefert, was er nicht tut, Werkzeuge und wann, wann fertig;
+- ✅ Fester Einweisungszettel pro Job: wer, was er liefert, was er nicht tut, Werkzeuge und wann, wann fertig;
   Charakter höchstens zwei Sätze, nur Ton. Herr Grau behält seinen Humor: erst Inhalt, dann Spruch.
-- ☐ Kein „Ich übernehme“ ohne Folge: zusagen nur, was in derselben Antwort kommt oder was Studio danach wirklich auslöst.
-- ☐ In einer Aufgabe bekommt der Agent das ganze Gespräch der Aufgabe, nicht nur die letzten 10 gekürzten Nachrichten.
-- ☐ „Agent fragt Agent“ vorerst aus (die Antwort kommt beim Fragenden nie an).
-- ☐ Prüffragen pro Job, die bei jeder Änderung laufen.
+- ✅ Kein „Ich übernehme“ ohne Folge: zusagen nur, was in derselben Antwort kommt oder was Studio danach wirklich auslöst.
+- ✅ In einer Aufgabe bekommt der Agent das ganze Gespräch der Aufgabe, nicht nur die letzten 10 gekürzten Nachrichten.
+- ✅ „Agent fragt Agent“ bleibt: So übergibt Herr Grau in einer Aufgabe, die Antwort des Kollegen ist das Ergebnis. Herr Grau ist jetzt eingewiesen, nicht nachträglich zusammenzufassen.
+- ✅ Prüfung pro Job (Test): jede Einweisung hat „liefert / tut nicht / fertig“, die Frage wird nie abgeschnitten.
+- ☐ Echte Antworten der fünf Jobs mit Marco ansehen (in Phase 4).
 
 ## Phase 3 – Oberfläche schlanker
 - ☐ Start: drei Bereiche (Wartet auf dich · Läuft gerade · Projekte). Kontingent, Verbrauch, 7 Tage nach Mein Konto.

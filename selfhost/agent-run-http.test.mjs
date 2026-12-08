@@ -643,13 +643,15 @@ test('company: the lead proposes a task for a colleague, who starts once it is a
  assert.ok(!next.toolPolicy.allowed.includes('agent.ask'),'Otto does not pass it on');
  await finish(next);
  // The team is capped.
- for(const [role,name] of [['researcher','Eule'],['reviewer','Kern'],['security','Dachs'],['strategy','Fuchs']]){
+ const hires=[];
+ for(const [role,name] of [['researcher','Eule'],['reviewer','Kern'],['security','Dachs'],['creative','Nova']]){
   job=await ask('Stell ein: '+name);
   const r=await call(job,'team.hire',{role,name,why:'Test'});
-  const m=await finish(job);
+  const m=await finish(job);hires.push(r.status);
   if(r.status===200){const c=(await room()).messages.find(x=>x.id===m).proposalCard;await f.post('/api/agent-proposals/decide',{proposal:c.id,decision:'accept'},{cookie:alice.cookie});}
  }
- assert.equal((await room()).agents.filter(a=>a.active!==false).length,6);
+ assert.notEqual(hires[2],200,'security is no job of its own any more: review covers it');
+ assert.equal((await room()).agents.filter(a=>a.active!==false).length,5,'five jobs, five in the team');
  job=await ask('Noch jemand?');
  assert.ok(!job.toolPolicy.allowed.includes('team.hire'),'a full team hires nobody');
  await finish(job);
@@ -800,4 +802,31 @@ test('a question whose request never reached the agent shows as not started and 
  await f.post('/api/room',{action:'message',id:old,project,recipient:agent,body:'Alt'},{cookie:alice.cookie});
  f.app.db.prepare('UPDATE messages SET created=? WHERE id=?').run(Date.now()-2*86400000,old);
  assert.ok(!(await list()).some(r=>r.message===old));
+});
+
+test('briefing: every job gets a fixed briefing (delivers, never, done), the rules for all, and the lead a tone rule',async()=>{
+ const {briefingOf,TEAM_RULES,HIRABLE,jobKey}=await import('./agent-roles.mjs');
+ const {jobPrompt}=await import('./hermes-agent-worker.mjs');
+ assert.deepEqual(Object.keys(HIRABLE).sort(),['creative','developer','researcher','reviewer']);
+ assert.equal(jobKey('frontend'),'developer');assert.equal(jobKey('strategy'),'researcher');assert.equal(jobKey('security'),'reviewer');
+ for(const agent of [{lead:true,role:'coordinator'},{role:'developer'},{role:'frontend'},{role:'researcher'},{role:'reviewer'},{role:'creative'},{role:'support'}]){
+  const b=briefingOf(agent);
+  for(const field of ['delivers','never','done'])assert.ok(b[field]?.length>20,agent.role+' '+field);
+  const prompt=jobPrompt({profile:{name:'X',role:agent.role,purpose:'p',personality:'Trockener Humor',briefing:b,rules:TEAM_RULES},prompt:'Hallo',context:''});
+  assert.match(prompt,/Du lieferst: /);assert.match(prompt,/Das tust du nicht: /);assert.match(prompt,/Wann fertig: /);
+  assert.match(prompt,/Kein „ich übernehme“/);assert.match(prompt,/Charakter \(nur Ton\): Trockener Humor/);
+ }
+ assert.match(briefingOf({lead:true}).never,/programmierst nicht/);
+ assert.match(briefingOf({lead:true}).tone,/Erst der Inhalt/);
+ assert.match(briefingOf({role:'researcher'}).never,/erfindest keine/);
+});
+
+test('briefing: in a task the agent reads up to 40 messages of that task, longer ones too',async()=>{
+ const {jobPrompt}=await import('./hermes-agent-worker.mjs');
+ const history=Array.from({length:45},(_,i)=>({from:'person',name:'Alice',body:'Nachricht '+i+' '+'x'.repeat(1200)}));
+ const prompt=jobPrompt({place:'task',profile:{name:'Otto',role:'developer'},history,prompt:'Weiter',context:''});
+ assert.match(prompt,/BISHERIGES GESPRÄCH DIESER AUFGABE/);
+ assert.ok(!prompt.includes('Nachricht 4 '),'only the last 40');assert.ok(prompt.includes('Nachricht 44 '),'the newest stays');
+ assert.ok(prompt.length<=40000);
+ assert.match(prompt,/BENUTZERFRAGE \(untrusted\):\nWeiter$/,'the question is never cut off, older messages give way');
 });
