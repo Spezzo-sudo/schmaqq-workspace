@@ -311,7 +311,7 @@ test('planning: the lead proposes a few tasks in one run; accepting the plan cre
  assert.deepEqual([detail.task.status,detail.task.assignee,detail.task.intended,detail.task.agentRun,detail.coding.setup],['todo',null,mara,null,'code']);
  // The card in the project chat says what really happens with each task.
  const card2=(await room(bob)).messages.find(m=>m.kind==='card');
- assert.deepEqual(card2.card.notes,['Überschrift kürzen: Mara startet, sobald GitHub und ChatGPT verbunden sind','Nutzen in drei Punkten festlegen: wartet auf jemanden']);
+ assert.deepEqual(card2.card.notes,['Überschrift kürzen: Mara ist vorgesehen. Erst GitHub einrichten, dann in der Aufgabe beauftragen','Nutzen in drei Punkten festlegen: wartet auf jemanden']);
  // A working place on the team's server: then ChatGPT for coding is the one missing step.
  const device=randomUUID();
  f.app.db.prepare('INSERT INTO devices(id,owner,name,hash,seen,revoked) VALUES(?,?,?,?,?,0)').run(device,alice.id,'Werkstatt',randomUUID(),Date.now()+3600000);
@@ -345,8 +345,8 @@ test('hand-over: a colleague who can start gets in line once, the task is in wor
  assert.equal(accepted.data.started.length,2,'Mara (code, ready) and Nova (no code) start; nobody for the unknown name');
  const tasks=(await f.get('/api/team?project='+project,{cookie:alice.cookie})).data.tasks;
  const byTitle=title=>tasks.find(x=>x.title===title);
- assert.deepEqual([byTitle('Knopf').status,byTitle('Knopf').agentRun],['doing',{agent:mara,status:'queued'}],'handed over is in work');
- assert.deepEqual([byTitle('Text').status,byTitle('Text').agentRun?.agent],['doing',nova]);
+ assert.deepEqual([byTitle('Knopf').status,byTitle('Knopf').agentRun],['todo',{agent:mara,status:'queued'}],'handed over: the active run shows the work, the task stays open until someone takes it');
+ assert.deepEqual([byTitle('Text').status,byTitle('Text').agentRun?.agent],['todo',nova]);
  assert.deepEqual([byTitle('Weg').status,byTitle('Weg').agentRun],['todo',null],'nobody started: the task stays open');
  assert.deepEqual((await room()).messages.find(m=>m.kind==='card').card.notes,['Knopf: Mara fängt an','Text: Nova fängt an','Weg: wartet auf jemanden']);
  const runs=(await f.get('/api/agent-runs?project='+project,{cookie:alice.cookie})).data;

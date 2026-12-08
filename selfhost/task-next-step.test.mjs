@@ -149,3 +149,10 @@ test('ehrlich anzeigen (08.12.2026): one request per colleague, four groups, the
  assert.equal(taskStages({...base,selfApprove:true})[1].detail,'Du schaust es an und gibst frei');
  assert.equal(taskStages({...base,kind:'general',selfApprove:true})[1].detail,'Du schaust es an und gibst frei');
 });
+
+test('task list: a result waiting for approval is "Bei dir" only for someone who may approve',async()=>{
+ const {taskSummary}=await import('../studio/ui/next-step.ts');
+ const t={status:'review',assignee:'a',contract:{kind:'general',blocked:'',cancelled:false,requiresReview:true},completion:{ready:false,result:{owner:'a',state:'submitted',shared:true}}};
+ assert.equal(taskSummary(t,'b',()=>'Anna').group,'mine');
+ assert.deepEqual(taskSummary(t,'b',()=>'Anna',{canReview:false}),{text:'Wartet auf die Freigabe',mine:false,group:'others'});
+});

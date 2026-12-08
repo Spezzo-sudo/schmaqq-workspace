@@ -81,7 +81,7 @@ function agentWorking(studio:Studio,t:TeamTask):string|null{
 /** Where a task belongs for me: Bei dir · Offen · Läuft · Erledigt (same rules as everywhere, see taskSummary). */
 function summaryOf(studio:Studio,t:TeamTask):TaskSummary{
  const room=studio.room,access=accessOf(studio.roles,studio.me.id);
- return taskSummary(t,studio.me.id,id=>room?.members.find(m=>m.id===id)?.name??'Jemand',{selfApprove:access.selfApprove,agent:agentWorking(studio,t)});
+ return taskSummary(t,studio.me.id,id=>room?.members.find(m=>m.id===id)?.name??'Jemand',{selfApprove:access.selfApprove,agent:agentWorking(studio,t),canReview:access.review});
 }
 const openCount=(studio:Studio)=>projectTasks(studio).filter(t=>summaryOf(studio,t).group==='mine').length;
 
@@ -93,7 +93,10 @@ function TaskList({studio}:{studio:Studio}){
  const groups=([['mine','Bei dir'],['open','Offen'],['others','Läuft'],['done','Erledigt']] as const)
   .map(([key,title])=>({title,items:tasks.filter(t=>group.get(t.id)===key)}));
  // An agent is named only while he works on the task; otherwise the person who has it, or nobody.
- const nameOf=(t:TeamTask)=>agentWorking(studio,t)??(t.assignee?room!.members.find(m=>m.id===t.assignee)?.name??'Jemand':'noch niemand');
+ const nameOf=(t:TeamTask)=>{
+  const intended=t.intended?room!.agents?.find(a=>a.id===t.intended)?.name:null;
+  return agentWorking(studio,t)??(t.assignee?room!.members.find(m=>m.id===t.assignee)?.name??'Jemand':intended?intended+' (vorgesehen)':'noch niemand');
+ };
  return <div className="ui-tasks">
   {studio.roles?.mine.some(r=>r==='admin'||r==='developer')&&<div className="ui-tasks-head"><button className="ui-btn" onClick={()=>setAdding(true)}><Plus/> Aufgabe</button></div>}
   {tasks.length===0&&<p className="ui-muted center">Noch keine Aufgaben. Sag Herrn Grau im Chat, was ihr erreichen wollt, dann macht er einen Plan. Oder leg selbst eine an.</p>}

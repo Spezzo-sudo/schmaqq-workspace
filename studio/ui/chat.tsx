@@ -108,7 +108,7 @@ function Bubble({m,me,place,agent,to,photo,canTalk,marking,onMark,onOpenTask,onD
  if(m.kind==='card'&&m.card)return <div className="ui-card-line">
   <span>{m.card.from==='direct'?m.body.split('\n')[0].replace(/^.*?(aus \S+ Gespräch mit .*)$/,'Neu $1'):m.card.tasks.length>1?'Neue Aufgaben':'Neue Aufgabe'}</span>
   {m.card.tasks.slice(0,6).map((t,i)=><button key={t} className="ui-chip" onClick={()=>onOpenTask(t)}>{m.card!.titles[i]??'Aufgabe'} ›</button>)}
-  {m.card.notes?.map(n=><small key={n} className="ui-muted ui-card-note">{n}</small>)}
+  {m.card.notes?.map((n,i)=><small key={i} className="ui-muted ui-card-note">{n}</small>)}
  </div>;
  // In the project chat, a task's conversation shows as one line that opens it.
  const inTask=place.kind==='group'&&m.inTask?m.inTask:null;

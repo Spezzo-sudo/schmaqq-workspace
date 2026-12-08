@@ -61,8 +61,10 @@ Darunter der Zustand des KI-Zugangs (bereit / nicht erreichbar).
   Herr Grau stellt sich im leeren Projektchat vor: „Ich bin Herr Grau, eure Projektleitung. Sagt mir, was ihr erreichen wollt:
   Ich mache einen Plan, verteile die Arbeit im Team und schlage vor, wen wir noch brauchen.“ Knopf „@Herr Grau“.
   Neue Arbeit aus einem Direktchat steht im Projektchat als Karte „Neu aus Marcos Gespräch mit Herr Grau“ mit den Aufgaben;
-  darunter pro Aufgabe, was wirklich passiert: „<Titel>: Otto fängt an“ · „<Titel>: Otto startet, sobald GitHub und ChatGPT
-  verbunden sind“ (bzw. „sobald ChatGPT verbunden ist“) · „<Titel>: wartet auf jemanden“.
+  darunter pro Aufgabe, was wirklich passiert: „<Titel>: Otto fängt an“ · „<Titel>: Otto ist vorgesehen. Erst GitHub einrichten,
+  dann in der Aufgabe beauftragen“ (bzw. „Erst ChatGPT verbinden …“ / „Erst muss der Arbeitsplatz bereit sein …“) · „<Titel>: wartet auf jemanden“.
+  Studio startet niemanden später von selbst; der Einrichtungsschritt und „Otto beauftragen“ stehen im Kasten „Jetzt“ der Aufgabe,
+  und zwar nur für die Person, die die Aufgabe jetzt vergeben darf (Entwicklerrolle, Aufgabe offen oder ihre eigene).
 - **Auftragszeile** unter einer Nachricht an einen Agenten: „Otto fängt gleich an“ · „Otto wartet (Platz 3)“ · „Otto liest den Projektstand · 12 s“ (Stopp) · „Otto hat nicht geantwortet. <Grund>“ (Nochmal). Ist dein ChatGPT für Gespräche nicht verbunden: „Otto wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).“ mit „Zu „KI-Zugänge““; ist es verbunden, aber gerade nicht erreichbar: „Otto wartet, der KI-Zugang ist gerade nicht erreichbar“. Kam der Auftrag nie beim Agenten an (Verbindung weg, Seite zu früh geschlossen): „Otto hat nicht geantwortet. Der Auftrag ist nicht angekommen.“ mit „Nochmal“; das schickt dieselbe Nachricht erneut, keine zweite. Direkt nach dem Senden steht in diesem Fall über der Eingabe „Nachricht gesendet, aber Otto hat den Auftrag nicht bekommen: <Grund>“.
 - **Antworten**: Unter jeder Nachricht eines Agenten im Projektchat und in der Aufgabe steht „Antworten“. Über der Eingabe steht dann „Antwort an <Name>“ (mit Schließen); der Agent antwortet, ohne dass @ nötig ist. Zeilen von Aufgaben im Projektchat haben das nicht, dort öffnet man die Aufgabe.
 - **Lange drücken** auf eine Nachricht: Markieren → „Agent fragen“; Kopieren.

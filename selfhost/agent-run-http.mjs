@@ -723,7 +723,6 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     }));
     store.insertRun({ id: next, owner: member.id, project, agent: target.id, source_message: messageId, model: modelFor(target), status: 'queued', created: now });
     // Handed over is in work: the task no longer offers "<Name> beauftragen" a second time.
-    db.prepare("UPDATE tasks SET status='doing' WHERE id=? AND status='todo'").run(task);
     return { run: next, agent: target };
   }
 
@@ -917,7 +916,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const notes = tasks.map((t, i) => {
       const title = titles[i] ?? proposal.title, h = handed[i];
       if (h?.run) return `${title}: ${h.agent.name} fängt an`;
-      if (h?.setup) return `${title}: ${h.agent.name} startet, sobald ` + (h.setup === 'signin' ? 'ChatGPT verbunden ist' : 'GitHub und ChatGPT verbunden sind');
+      if (h?.setup) return `${title}: ${h.agent.name} ist vorgesehen. ` + (h.setup === 'signin' ? 'Erst ChatGPT verbinden'
+        : h.setup === 'workplace' ? 'Erst muss der Arbeitsplatz bereit sein' : 'Erst GitHub einrichten') + ', dann in der Aufgabe beauftragen';
       return `${title}: wartet auf jemanden`;
     });
     const body = (tasks.length > 1 ? `Plan „${proposal.title}“ mit ${tasks.length} Aufgaben` : `Neue Aufgabe „${titles[0] ?? proposal.title}“`)

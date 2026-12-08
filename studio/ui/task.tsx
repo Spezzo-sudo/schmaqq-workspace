@@ -99,9 +99,10 @@ export function TaskScreen({studio}:{studio:Studio}){
  }
  // Code tasks: before the team can change code for me, the server names the one setup step (code, working place,
  // my ChatGPT for coding). Until then that is the next step; afterwards "<Name> beauftragen".
- const setup=contract.kind==='code'&&!result&&task.status!=='done'&&!agentBusy?detail.coding?.setup??null:null;
- const unconnected=setup==='code'||setup==='workplace';
  const asks=step.action==='claim'||step.action==='start'||step.action==='edit';
+ // Only where this person would hand out the work now; viewers and someone else's task keep their own next step.
+ const setup=asks&&contract.kind==='code'&&!result&&task.status!=='done'&&!agentBusy?detail.coding?.setup??null:null;
+ const unconnected=setup==='code'||setup==='workplace';
  // The step text in the words of the company: the team changes code, people look and approve.
  const label=unconnected?(setup==='workplace'?'Projektinfo':'GitHub einrichten'):setup==='signin'&&asks?'':asks?(coder?coder.name+' beauftragen':'Übernehmen')
   :step.action==='submit'||step.action==='resubmit'?'Ansehen':step.action==='look'?'Ansehen':step.label;

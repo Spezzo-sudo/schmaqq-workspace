@@ -126,7 +126,8 @@ export async function collaborationRoute({route,method,req,url,db,user,send,read
   // A queued job of this task may wait behind someone else's work on the same Werkstatt.
   for(const j of activeJobs)if(j.status==='queued'){const ahead=db.prepare("SELECT m.name FROM jobs o JOIN members m ON m.id=o.owner WHERE o.device=(SELECT device FROM jobs WHERE id=?) AND o.status IN ('running','cancelling') AND o.id<>? LIMIT 1").get(j.id,j.id);if(ahead)j.behind=ahead.name;}
   // Code tasks: can an agent change code for this person right now, or which setup step comes first (server-checked).
-  const coding=taskContract(db,task).kind==='code'&&task.status!=='done'?{setup:codeReadiness(db,{member,project:task.project,task:task.id})}:null;
+  const coding=taskContract(db,task).kind==='code'&&task.status!=='done'&&(!task.assignee||task.assignee===member.id)&&can(db,member,task.project,'develop')
+   ?{setup:codeReadiness(db,{member,project:task.project,task:task.id})}:null;
   send({task:taskView(db,task),coding,brief,reviews,activeJobs,usage:codeUsage(db,task.id),...taskJobState(db,task.id),source,changes:changeOverview(db,workspaces),comments:db.prepare('SELECT c.id,c.author,m.name AS authorName,c.body,c.created FROM task_comments c JOIN members m ON m.id=c.author WHERE c.task=? ORDER BY c.created,c.rowid').all(task.id),thread:taskThread(db,task.id,member),workspaces:workspaces.map(w=>({...w,changed:copyHasChange(db,w.id),behind:copyBehind(db,w.id)}))});return true;
  }
  if(route!=='/api/collaboration/task'||method!=='POST')throw fail(405,'Methode nicht erlaubt.');
