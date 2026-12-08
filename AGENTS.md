@@ -33,9 +33,8 @@ Keine fremden Aufträge auf private Runner erweitern, keine externe Selbstregist
 
 ## Grenzen
 
-- `selfhost/` + `studio/` sind die tatsächliche Node/SQLite-Anwendung.
-- Die ursprünglichen Sites/Cloudflare-Routen in `app/api/`, `db/` und `build/` sind
-  ein separater Starterpfad. Sie sind kein Beleg für selbst gehostete Anmeldung.
+- `selfhost/` + `studio/` sind die ganze Anwendung (Node/SQLite). Die alte Oberfläche (`app/`, `components/`)
+  und der frühere Sites/Cloudflare-Starter wurden am 08.12.2026 gelöscht; nicht zurückholen.
 - Studio-Identitätslogin, persönliche Codex-Modellnutzung und lokale KI-Freigabe
   sind getrennte Berechtigungen. Keine fremden Codex-Clients oder Auth-Caches nutzen.
 - `.studio/`, Runnerprofile, Datenbanken, Einladungs-/Gerätetokens, private ENV und

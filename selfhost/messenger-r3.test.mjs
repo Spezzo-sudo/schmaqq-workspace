@@ -5,19 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createStudioServer} from './server.mjs';
 import {createInvite} from './store.mjs';
-import {buildFileTree} from '../app/file-tree-model.ts';
 
-
-test('R3: folder tree keeps exact paths, deduplicates files and rejects unsafe display paths',()=>{
- const tree=buildFileTree(['src/app.ts','src/ui/chat.tsx','README.md','src/app.ts','../secret','/etc/passwd','src//bad','src/./bad','src\\bad','src/evil\u0000']);
- assert.equal(tree.length,2);
- assert.equal(tree[0].kind,'directory');assert.equal(tree[0].path,'src');
- assert.equal(tree[0].children[0].path,'src/ui');
- assert.equal(tree[0].children[0].children[0].path,'src/ui/chat.tsx');
- assert.equal(tree[0].children[1].path,'src/app.ts');
- assert.equal(tree[1].path,'README.md');
- assert.deepEqual(buildFileTree([]),[]);
-});
 
 async function fixture(t){
  const directory=mkdtempSync(path.join(os.tmpdir(),'schmaqq-r3-'));

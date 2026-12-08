@@ -2,6 +2,13 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 08.12.2026 (Abspecken vor Polieren)
+- **Befund:** 13 Agenten-Antworten und kein einziger echter Programmierlauf stehen rund 650 Dateien, 35 Tabellen und 175 Beschreibungsdateien gegenüber. Marco: „grundlegendes Übergewichtsproblem“.
+- **Beschluss (Marco):** fünf Phasen nach [WORKLIST.md](WORKLIST.md): Altlasten raus, Jobs und Einweisung der Agenten, schlankere Oberfläche, einmal echt durchspielen, Beschreibungen ausmisten. Keine neuen Funktionen, bis der echte Durchlauf geklappt hat.
+- **Jobs:** fünf statt acht (Leitung, Entwicklung, Recherche, Prüfung, Text und Gestaltung). Grundlage: Erfahrungen aus Anthropic (Ziel, Ergebnisform, Werkzeuge, Grenzen pro Auftrag), UC Berkeley (Fehler entstehen meist zwischen Agenten) und Wharton (Charakter ändert nur den Ton, nicht die Qualität).
+- **Herr Grau behält seinen Humor** (Marco: „finds nicht so schlecht“), aber erst Inhalt, dann Spruch.
+- **Gelöscht:** alte Oberfläche `app/` und `components/`, früherer Sites/Cloudflare-Starter, alte Abnahme-Skripte R23–R27. Die online laufende App ist davon unberührt (gleiche gebaute Dateien).
+
 ## 25.11.2026 (Kein Auftrag geht mehr still verloren)
 - **Plan annehmen bei voller Warteschlange:** Bisher legte Studio die Aufgaben an, startete den genannten Kollegen aber nicht, wenn schon 5 Aufträge warteten, ohne Hinweis. Jetzt reiht Studio ihn immer ein (höchstens 6 pro Plan, da „Plan annehmen“ eine bewusste Entscheidung ist); in der Aufgabe steht „wartet (Platz N)“. Die Grenze von 5 gilt weiter für neue Fragen.
 - **Frage ohne gestarteten Auftrag:** Nachricht und Auftrag sind zwei Schritte. Scheitert der zweite, stand die Nachricht bisher ohne Antwort und ohne Hinweis im Chat. Jetzt meldet der Server eigene Fragen an Agenten der letzten 24 Stunden, zu denen es keinen Auftrag gibt, als „nicht angekommen“; „Nochmal“ schickt dieselbe Nachricht erneut. Direkt nach dem Senden sagt der Chat, warum. Ein einziger Schritt auf dem Server folgt mit „Agent fragen“ (Empfängerfeld), siehe Diskussionsentwurf Agentenkommunikation vom 24.11.2026.

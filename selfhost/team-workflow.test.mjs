@@ -8,7 +8,6 @@ import {createStudioServer} from './server.mjs';
 import {createInvite,openStore} from './store.mjs';
 import {completion,metadata,taskContract,teamEvent} from './team-model.mjs';
 import {createSource} from './files.mjs';
-import {parseCommand} from '../app/setup-command.ts';
 async function fixture(t){
  const dir=mkdtempSync(path.join(os.tmpdir(),'studio-team-contract-'));
  const app=createStudioServer({filename:path.join(dir,'studio.sqlite'),origin:'http://127.0.0.1:44800',previewOrigin:'http://127.0.0.1:44801',resetMailer:null});
@@ -171,6 +170,4 @@ test('new files cannot overwrite existing content, traverse, create secret paths
  assert.throws(()=>createSource(dir,'src/seite.ts','overwrite'),/existiert/);
  for(const file of ['../outside','.git/config','.env','src/CON.txt','secret.key','src/aux','src/test.'])assert.throws(()=>createSource(dir,file,''));
  assert.match(readFileSync(path.join(dir,'src/seite.ts'),'utf8'),/Hallo/);
- assert.deepEqual(parseCommand('node --test "mein test.mjs"'),['node','--test','mein test.mjs']);
- assert.deepEqual(parseCommand('["npm","test"]'),['npm','test']);assert.throws(()=>parseCommand('npm test && other'),/Shell/);assert.throws(()=>parseCommand('node "open'),/offen/);
 });
