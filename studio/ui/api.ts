@@ -11,7 +11,7 @@ export type Proposal={id:string;title:string;description:string;kind:'general'|'
 export type Message={id:string;channel:string;author:string;authorName?:string;body:string;created:number;kind?:string;origin?:string;
  topicTask?:string|null;recipient?:string|null;recipientKind?:'member'|'agent'|null;senderAgent?:string|null;proposalCard?:Proposal|null;
  inTask?:string|null;sharedBy?:string|null;marked?:string[];markColor?:number|null;source?:boolean;
- card?:{from:'direct'|'project';agent?:string;tasks:string[];titles:string[]}|null;scope?:string};
+ card?:{from:'direct'|'project';agent?:string;tasks:string[];titles:string[];notes?:string[]}|null;scope?:string};
 export type Task={id:string;project:string;title:string;description:string;status:string;priority?:string;assignee:string|null};
 export type Note={id:string;title:string;body:string;author:string;updated:number;revision:number;kind:'note'|'decision';archived?:boolean};
 export type Showcase={url:string|null;at:number|null;building:boolean;error:string|null};
@@ -34,18 +34,22 @@ export type Chain={root:string;depth:number;used:number;limit:number;stopped:boo
 export type Run={id:string;owner:string;project:string;agent:string;message:string;status:'queued'|'running'|'cancelling'|'completed'|'failed'|'cancelled';
  created:number;updated:number;started?:number|null;position?:number|null;steps?:{tool:string;at:number}[];completedMessage:string|null;errorCode:string|null;chain?:Chain|null};
 export type CatalogModel={id:string;label:string;efforts:string[];defaultEffort:string|null;context:number|null;note:string;enabled:boolean};
-export type Runs={configured:boolean;online?:boolean;models?:string[];catalog?:CatalogModel[];runs:Run[]};
+export type Runs={configured:boolean;online?:boolean;connected?:boolean;models?:string[];catalog?:CatalogModel[];runs:Run[]};
 export type Contract={kind:'general'|'code';criteria:string;requiresReview:boolean;blocked:string;cancelled:boolean;revision:number};
 export type Result={id:string;owner:string;body?:string;commit?:string;state:string;created:number;shared?:boolean;integrated?:boolean;changedAfter?:boolean;
  contractRevision?:number;workflow?:string};
-export type TeamTask=Task&{contract:Contract;completion:{ready:boolean;missing:string[];result:Result|null};live?:{by:string;at:number}|null;awaitingLive?:boolean};
+export type TeamTask=Task&{contract:Contract;completion:{ready:boolean;missing:string[];result:Result|null};live?:{by:string;at:number}|null;awaitingLive?:boolean;
+ /** The colleague the lead named for the task, and an agent working in its conversation right now (server-derived). */
+ intended?:string|null;agentRun?:{agent:string;status:string}|null};
 export type Team={tasks:TeamTask[];active?:{id:string;owner:string;project:string;action:string;status:string;task:string|null}[]};
 export type Resource={team?:boolean;device:string;owner:string;ownerName:string;name:string;online:boolean;
  development?:{id:string;readiness?:{ready:boolean;missing:string;probe:{state:'ok'|'running'|'failed';error?:string}|null}}[]};
 export type CodeUsage={runs:number;reported:number;input:number;cached:number;output:number;reasoning:number};
 export type TaskDetail={task:TeamTask;usage?:CodeUsage|null;thread:Message[];reviews:{id:string;owner:string;ownerName:string;created:number;commit:string;state:string;dropped?:string[];mergeWait?:{reason:string}|null}[];
  activeJobs:{id:string;action:string;status:string;ownerName:string;behind?:string}[];lastFailure:{id:string;action:string;owner:string;ownerName:string;text:string;detail:string;interrupted:boolean}|null;
- workspaces:{id:string;owner:string;changed?:boolean;behind?:number}[]};
+ workspaces:{id:string;owner:string;changed?:boolean;behind?:number}[];
+ /** Code tasks: the setup step before an agent can change code for me (server-checked), null when ready. */
+ coding?:{setup:'code'|'workplace'|'signin'|null}|null};
 export type Role='admin'|'developer'|'reviewer'|'viewer';
 export type Roles={teamWorkshop?:boolean;review:'second'|'admin-alone';mine:Role[];members:{id:string;name:string;owner:boolean;roles:Role[]}[]};
 export type Access={loaded:boolean;admin:boolean;develop:boolean;review:boolean;selfApprove:boolean;reviewers:string};

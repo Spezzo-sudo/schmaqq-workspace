@@ -59,11 +59,14 @@ Darunter der Zustand des KI-Zugangs (bereit / nicht erreichbar).
 - **Chat**: Nachrichten, Karten, Markierungen. Eingabe „Nachricht … (@Name holt einen Agenten)“.
   Ein Chat mit Nachrichten öffnet bei der neuesten Nachricht. Ein leerer Chat öffnet am Anfang der Begrüßung.
   Herr Grau stellt sich im leeren Projektchat vor: „Ich bin Herr Grau, eure Projektleitung. Sagt mir, was ihr erreichen wollt:
-  Ich mache einen Plan, verteile die Arbeit im Team und stelle ein, wen wir noch brauchen.“ Knopf „@Herr Grau“.
-- **Auftragszeile** unter einer Nachricht an einen Agenten: „Otto fängt gleich an“ · „Otto wartet (Platz 3)“ · „Otto liest den Projektstand · 12 s“ (Stopp) · „Otto hat nicht geantwortet. <Grund>“ (Nochmal). Kam der Auftrag nie beim Agenten an (Verbindung weg, Seite zu früh geschlossen): „Otto hat nicht geantwortet. Der Auftrag ist nicht angekommen.“ mit „Nochmal“; das schickt dieselbe Nachricht erneut, keine zweite. Direkt nach dem Senden steht in diesem Fall über der Eingabe „Nachricht gesendet, aber Otto hat den Auftrag nicht bekommen: <Grund>“.
+  Ich mache einen Plan, verteile die Arbeit im Team und schlage vor, wen wir noch brauchen.“ Knopf „@Herr Grau“.
+  Neue Arbeit aus einem Direktchat steht im Projektchat als Karte „Neu aus Marcos Gespräch mit Herr Grau“ mit den Aufgaben;
+  darunter pro Aufgabe, was wirklich passiert: „<Titel>: Otto fängt an“ · „<Titel>: Otto startet, sobald GitHub und ChatGPT
+  verbunden sind“ (bzw. „sobald ChatGPT verbunden ist“) · „<Titel>: wartet auf jemanden“.
+- **Auftragszeile** unter einer Nachricht an einen Agenten: „Otto fängt gleich an“ · „Otto wartet (Platz 3)“ · „Otto liest den Projektstand · 12 s“ (Stopp) · „Otto hat nicht geantwortet. <Grund>“ (Nochmal). Ist dein ChatGPT für Gespräche nicht verbunden: „Otto wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).“ mit „Zu „KI-Zugänge““; ist es verbunden, aber gerade nicht erreichbar: „Otto wartet, der KI-Zugang ist gerade nicht erreichbar“. Kam der Auftrag nie beim Agenten an (Verbindung weg, Seite zu früh geschlossen): „Otto hat nicht geantwortet. Der Auftrag ist nicht angekommen.“ mit „Nochmal“; das schickt dieselbe Nachricht erneut, keine zweite. Direkt nach dem Senden steht in diesem Fall über der Eingabe „Nachricht gesendet, aber Otto hat den Auftrag nicht bekommen: <Grund>“.
 - **Antworten**: Unter jeder Nachricht eines Agenten im Projektchat und in der Aufgabe steht „Antworten“. Über der Eingabe steht dann „Antwort an <Name>“ (mit Schließen); der Agent antwortet, ohne dass @ nötig ist. Zeilen von Aufgaben im Projektchat haben das nicht, dort öffnet man die Aufgabe.
 - **Lange drücken** auf eine Nachricht: Markieren → „Agent fragen“; Kopieren.
-- **Aufgaben**: alle Karten als Liste in drei Gruppen: Bei dir · Läuft · Erledigt. Knopf „+ Aufgabe“ (Titel, Fertig wenn, Art: Code oder Sonstiges).
+- **Aufgaben**: alle Karten als Liste in vier Gruppen: Bei dir (du bist dran: freigeben, übernehmen, deine Aufgabe) · Offen (niemand hat sie, kein Agent arbeitet daran) · Läuft (jemand anderes hat sie oder ein Agent arbeitet daran) · Erledigt. Ein Agent steht nur an einer Aufgabe, solange er daran arbeitet. Knopf „+ Aufgabe“ (Titel, Fertig wenn, Art: Code oder Sonstiges).
 
 ### Direktchat mit einem Agenten oder Menschen
 Kopf: Bild, Name, Job, „privat“ bzw. „fürs Team sichtbar“. Leer: der Agent stellt sich in einem Satz mit seinem Job vor.
@@ -80,16 +83,22 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
 ### Karte (Aufgabe) mit eigenem Gespräch
 - Kopf: Titel, Status (Offen · In Arbeit · Zum Freigeben · Erledigt), Zuständig.
 - **Ein Kasten „Jetzt“** mit genau einem nächsten Schritt in Klartext und höchstens einem Knopf:
-  - Agent arbeitet: „Otto arbeitet daran.“ (Stopp an der Kette)
+  - Agent arbeitet: „Otto arbeitet daran.“ (Stopp an der Kette). Ist Otto schon beauftragt (sein Auftrag wartet oder läuft),
+    steht „Otto ist beauftragt und meldet sich im Gespräch.“ und kein zweites „Otto beauftragen“. Mit der Übergabe steht die Aufgabe auf „In Arbeit“.
+  - Hat Herr Grau jemanden vorgesehen, sagt der Kasten es: „Otto ist dafür vorgesehen.“ Ein Entwickler startet erst, wenn er
+    wirklich Code ändern kann; bis dahin steht hier der eine Einrichtungsschritt (siehe unten), danach „Otto beauftragen“.
+    Studio startet ihn danach nicht von selbst.
   - Änderung liegt vor: „Ansehen“ öffnet die Änderung (Dateien, Unterschiede, Vorschau falls eingerichtet), darin
-    „Freigeben“ oder „Zurück an Otto“ (mit kurzer Notiz, die als Nachricht im Gespräch landet).
+    „Freigeben“ oder „Zurück an Otto“ (mit kurzer Notiz, die als Nachricht im Gespräch landet). Unter „Freigeben“ steht, wer
+    danach übernimmt: „Danach übernimmt Marco sie.“
   - Freigegeben: „Übernehmen“ (bringt die Änderung in den gemeinsamen Code). Beim ersten Mal im Projekt fragt Studio
     vorher **„Wo soll man das Ergebnis sehen?“**: ○ **Bei uns ansehen** (Studio baut nach jedem Übernehmen den
     aktuellen Stand unter einer festen Adresse) · ○ **Wir stellen es selbst online**. Danach nicht mehr; ändern geht in der Projektinfo.
     Bei „Wir stellen es selbst online“ nach dem Übernehmen: „Ist jetzt online“. (Eigener Hoster wie Hostinger: später.)
   - Code des Projekts noch nicht da: „GitHub einrichten“ (führt zur Projektinfo).
   - Das erste Mal, dass das Team für dich Code ändern soll: „Damit Otto für dich programmieren kann, verbinde einmal
-    dein ChatGPT. Gilt danach für alle Agenten.“ Knopf „Mit ChatGPT verbinden“, direkt im Kasten.
+    dein ChatGPT. Gilt danach für alle Agenten.“ Knopf „Mit ChatGPT verbinden“, direkt im Kasten. Darüber: „Noch ein Schritt,
+    dann kannst du Otto beauftragen.“ Ob dieser Schritt nötig ist, prüft der Server (Code, Arbeitsplatz, deine Anmeldung).
   - Sonstige Aufgabe: „Erledigt“.
 - Darunter **das Gespräch** inklusive Agent ↔ Agent, Kette mit Zähler, Stopp, Weitermachen.
   Antwortet ein Kollege auf eine Aufgabe, die ihm ein Agent gegeben hat, ist seine Antwort das Ergebnis der Aufgabe; sie steht dann auf „Zum Freigeben“ bzw. „Fertig – bitte abschliessen“. Im Projektchat steht dazu nur eine kurze Zeile.

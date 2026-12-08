@@ -23,7 +23,7 @@ export type Job={lead:boolean;code:boolean;web:boolean;review:boolean;title:stri
 export function jobOf(agent:Pick<Agent,'role'|'lead'>):Job{
  const has=(list:readonly string[])=>!agent.lead&&list.includes(agent.role);
  const code=has(ROLE_JOBS.code),web=has(ROLE_JOBS.web),review=has(ROLE_JOBS.review);
- if(agent.lead)return {lead:true,code,web,review,title:'Leitung',does:'Plant, verteilt die Arbeit im Team und stellt ein, wen ihr noch braucht.'};
+ if(agent.lead)return {lead:true,code,web,review,title:'Leitung',does:'Plant, verteilt die Arbeit im Team und schlägt vor, wen ihr noch braucht.'};
  const listed=JOBS.find(j=>j.role===agent.role);
  const title=listed?.title??(code?'Entwicklung':web?'Recherche':review?'Prüfung':'Beratung');
  const does=listed?.does??(code?'Ändert Code.':web?'Sucht im Internet.':review?'Prüft Änderungen.':'Berät im Gespräch.');
@@ -36,7 +36,7 @@ export const teamOrder=(agents:Agent[]|undefined)=>[...activeAgents(agents)].sor
 
 /** How an agent introduces itself in an empty chat. */
 export function introOf(agent:Agent):string{
- if(agent.lead)return `Ich bin ${agent.name}, eure Projektleitung. Sagt mir, was ihr erreichen wollt: Ich mache einen Plan, verteile die Arbeit im Team und stelle ein, wen wir noch brauchen.`;
+ if(agent.lead)return `Ich bin ${agent.name}, eure Projektleitung. Sagt mir, was ihr erreichen wollt: Ich mache einen Plan, verteile die Arbeit im Team und schlage vor, wen wir noch brauchen.`;
  const job=JOBS.find(j=>j.role===agent.role);
  return `Ich bin ${agent.name}, ${jobOf(agent).title} im Team. `+(job?.me??'Ich berate euch im Gespräch.');
 }
@@ -50,8 +50,12 @@ const failures:Record<string,string>={timeout:'Das hat zu lange gedauert.','prov
 /** What an agent does in a step, in plain words ("ändert den Code"). */
 export const stepLabel=(tool:string|null|undefined)=>tool&&steps[tool]?steps[tool]:'denkt nach';
 export function duration(ms:number){const s=Math.max(1,Math.round(ms/1000));return s<60?s+' s':Math.floor(s/60)+' min'+(s%60?' '+(s%60)+' s':'');}
-/** One line about a run: who does what, or why nothing came. */
-export function runLine(run:Run,name:string,now:number,online=true):{tone:'wait'|'work'|'fail'|'stop';text:string;stop:boolean;retry:boolean}|null{
+/**
+ * One line about a run: who does what, or why nothing came. `connected` false: the person's own ChatGPT for the chat is
+ * not connected (they can fix it, `connect`); `online` false: it is connected but not reachable right now.
+ */
+export function runLine(run:Run,name:string,now:number,online=true,connected=true):{tone:'wait'|'work'|'fail'|'stop';text:string;stop:boolean;retry:boolean;connect?:boolean}|null{
+ if(run.status==='queued'&&!connected)return {tone:'wait',text:`${name} wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).`,stop:true,retry:false,connect:true};
  if(run.status==='queued')return {tone:'wait',text:!online?`${name} wartet, der KI-Zugang ist gerade nicht erreichbar`:(run.position??1)>1?`${name} wartet (Platz ${run.position})`:`${name} fängt gleich an`,stop:true,retry:false};
  if(run.status==='running'){const last=run.steps?.at(-1)?.tool;return {tone:'work',text:`${name} ${last&&steps[last]?steps[last]:'denkt nach'} · ${duration(now-(run.started??run.created))}`,stop:true,retry:false};}
  if(run.status==='cancelling')return {tone:'work',text:`${name} hört auf …`,stop:false,retry:false};

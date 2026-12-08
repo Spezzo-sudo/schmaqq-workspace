@@ -31,6 +31,21 @@ function signedIn(db,member){
 }
 
 /**
+ * Can an agent change code for this person in this project right now? null when ready, otherwise why not:
+ * 'code' (the project has no code connected), 'workplace' (code connected, but no working place reachable for this
+ * person) or 'signin' (the working place is the team's server and the person has not connected ChatGPT for coding).
+ * Same checks as queueAgentCodeRun, so a colleague is only started when his code run can really happen.
+ */
+export function codeReadiness(db,{member,project,task=null}){
+ const copy=task?db.prepare("SELECT w.job FROM workspaces w JOIN jobs j ON j.id=w.job WHERE w.task=? AND w.archived=0 AND j.owner=? AND j.action='prepare' AND j.status IN ('queued','running','completed') ORDER BY j.created DESC LIMIT 1").get(task,member.id):null;
+ let placed;
+ try{placed=resolveDevice(db,{member,project,device:'auto',...(copy?{worktree:copy.job}:{})});}
+ catch{return metadata(db,'room:v1:project:'+project,{})?.repository?'workplace':'code';}
+ if(placed.kind==='server'&&!signedIn(db,member))return 'signin';
+ return null;
+}
+
+/**
  * The handover package for Codex. Order matters: what never changes comes first (the same beginning lets the provider
  * reuse its cache from run to run), then the task, then what happened so far, and the order of the day comes last so
  * that cutting for length can never take it away.

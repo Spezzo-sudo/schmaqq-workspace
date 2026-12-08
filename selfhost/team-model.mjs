@@ -69,13 +69,21 @@ export function assertTaskStatus(db,task,status,actor){
  }
  if(task.assignee&&task.assignee!==actor&&status!=='review')throw teamError(403,'Statusänderungen stimmen wir mit der verantwortlichen Person ab. Aufgabe bei Bedarf ausdrücklich übernehmen.');
 }
+/** An agent working in a task's conversation right now (waiting in line or running), or null. */
+export function agentRunOf(db,task){
+ if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_runs'").get())return null;
+ return db.prepare(`SELECT r.agent,r.status FROM agent_runs r JOIN workspace_meta x ON x.key='room:v1:message:'||r.source_message
+  WHERE r.project=? AND r.status IN ('queued','running','cancelling') AND json_extract(x.value,'$.topicTask')=? ORDER BY r.created DESC LIMIT 1`).get(task.project,task.id)??null;
+}
 export function taskView(db,task){
  const contract=taskContract(db,task),gate=completion(db,task);
  // Live is confirmed per taken-over change; a newer change needs its own confirmation.
  const live=metadata(db,'team:v1:live:'+task.id,null);
  const confirmed=live&&gate.result&&live.result===gate.result.id?{by:live.by,at:live.at}:null;
  const awaitingLive=contract.kind==='code'&&!!gate.result?.integrated&&metadata(db,'room:v1:project:'+task.project,{}).live==='manual'&&!confirmed;
- return {...task,contract,completion:gate,live:confirmed,awaitingLive};
+ // The colleague the lead named for this task (also while he cannot start yet), and who works on it right now.
+ const intended=metadata(db,'room:v1:task-who:'+task.id,null)?.agent??null;
+ return {...task,contract,completion:gate,live:confirmed,awaitingLive,intended,agentRun:agentRunOf(db,task)};
 }
 export function invalidateTaskResult(db,task){
  if(task.status==='review'||task.status==='done')db.prepare("UPDATE tasks SET status='doing' WHERE id=?").run(task.id);

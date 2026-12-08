@@ -106,7 +106,8 @@ try{
  }),'Plan annehmen');
  const accepted=await screen('05-accepted','/?p='+project,390,async p=>{
   await p.getByText('Plan annehmen').click();
-  await p.getByRole('button',{name:/Otto · arbeitet gerade/}).locator('.ui-face-working').waitFor();
+  // The project has no code yet: Otto is not started (08.12.2026), the plan is accepted and the task waits for the setup.
+  await p.getByRole('button',{name:'Öffnen ›'}).first().waitFor();
   const stream=p.locator('.ui-stream');
   const atBottom=el=>el.scrollHeight-el.clientHeight-el.scrollTop<2;
   await p.waitForFunction(atBottom,await stream.elementHandle());
@@ -119,7 +120,8 @@ try{
   await p.getByRole('button',{name:'Team',exact:true,expanded:false}).waitFor();
   if(await stream.evaluate(el=>el.scrollTop)!==0)throw new Error('Die Team-Leiste hat beim Lesen älterer Nachrichten den Chat verschoben.');
  },{viewport:{width:390,height:620}});
- expect(accepted,'@Otto bitte übernimm: Startseite mit Öffnungszeiten');expect(accepted,'Otto');
+ expect(accepted,'Öffnen ›');expect(accepted,'Otto');
+ if(accepted.includes('@Otto bitte übernimm'))throw new Error('Otto wurde ohne Code des Projekts beauftragt.');
  expect(await screen('06-tasks','/?p='+project+'&tab=tasks',390),'Startseite mit Öffnungszeiten');
  expect(await screen('07-info','/?p='+project+'&info=1',390),'GitHub einrichten');
  expect(await screen('07b-new-code','/?p='+project+'&info=1',390,async p=>{

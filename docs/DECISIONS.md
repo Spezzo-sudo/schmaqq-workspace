@@ -2,6 +2,13 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 08.12.2026 (Ehrlich anzeigen, was passiert)
+- **Kein Auftrag, der nicht klappen kann:** Nimmt jemand einen Plan oder Vorschlag an und Herr Grau hat für eine Code-Aufgabe einen Entwickler genannt, startet Studio ihn nur, wenn er wirklich Code ändern kann (Projekt hat Code, ein Arbeitsplatz ist erreichbar, auf dem Team-Server ist das ChatGPT fürs Programmieren verbunden). Sonst bleibt die Aufgabe offen, er ist als vorgesehen vermerkt, und „Jetzt“ zeigt den Einrichtungsschritt, danach „<Name> beauftragen“. Kein automatischer späterer Start.
+- **Übergeben heißt in Arbeit:** Mit der Übergabe steht die Aufgabe auf „In Arbeit“; solange ein Agent in der Aufgabe beauftragt ist, gibt es kein zweites „<Name> beauftragen“.
+- **Nicht verbunden ≠ nicht erreichbar:** Ohne verbundenes ChatGPT sagt die Auftragszeile „Verbinde zuerst dein ChatGPT“, mit Weg zu „KI-Zugänge“.
+- **Aufgabenliste in vier Gruppen:** Bei dir · Offen · Läuft · Erledigt, nach denselben Regeln wie die Kurzstatus der Aufgaben.
+- **Nur sagen, was passiert:** Herr Grau „schlägt vor“, wen das Team noch braucht (einstellen entscheidet die Person); „Danach übernimmt <Autor> sie“; im Ablauf „Du schaust es an und gibst frei“, wenn der Admin allein freigeben darf; die Karte zu einem angenommenen Plan sagt pro Aufgabe, wer anfängt, wer auf die Einrichtung wartet und was auf jemanden wartet.
+
 ## 08.12.2026 (Jobs und Einweisung der Agenten)
 - **Fünf Jobs, fünf im Team:** Leitung (Herr Grau), Entwicklung, Recherche, Prüfung, Gestaltung und Text. Oberflächen zählt zu Entwicklung, Strategie zu Recherche, Sicherheit zu Prüfung; Kundendienst entfällt. Pro Job einer, auch für früher Eingestellte (Lena als Oberflächen belegt Entwicklung). Wer schon da ist, bleibt.
 - **Feste Einweisung pro Job, von Studio gesetzt** (`selfhost/agent-roles.mjs`): was er liefert, was er nicht tut, wann er fertig ist. Dazu Regeln für alle: nur zusagen, was in derselben Antwort kommt oder was Studio sichtbar auslöst; bei Unklarheit genau eine Rückfrage; Charakter nur für den Ton. Herr Grau: „erst der Inhalt, dann höchstens ein trockener Satz“.

@@ -10,6 +10,10 @@ test('a run is one honest line: waiting, working with its last real step, failed
  assert.equal(runLine({...base,status:'queued',position:1},'Otto',0).text,'Otto fängt gleich an');
  assert.equal(runLine({...base,status:'queued',position:3},'Otto',0).text,'Otto wartet (Platz 3)');
  assert.match(runLine({...base,status:'queued'},'Otto',0,false).text,/KI-Zugang ist gerade nicht erreichbar/);
+ // Not connected is something the person fixes; it is not "unreachable" (08.12.2026).
+ const unconnected=runLine({...base,status:'queued'},'Otto',0,false,false);
+ assert.equal(unconnected.text,'Otto wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).');assert.equal(unconnected.connect,true);
+ assert.equal(runLine({...base,status:'queued'},'Otto',0,false,true).connect,undefined);
  const working=runLine({...base,status:'running',started:0,steps:[{tool:'code.change',at:1}]},'Otto',65000);
  assert.deepEqual([working.tone,working.text,working.stop],['work','Otto ändert den Code · 1 min 5 s',true]);
  assert.equal(runLine({...base,status:'running',started:0,steps:[{tool:'web.read',at:1}]},'Eule',3000).text,'Eule liest eine Webseite · 3 s');
@@ -31,6 +35,7 @@ test('the company: the role decides the job, the lead leads, everyone introduces
  assert.deepEqual([jobOf(eule).title,jobOf(eule).web],['Recherche',true]);
  assert.equal(jobOf({role:'coordinator'}).title,'Beratung');
  assert.match(introOf(lead),/^Ich bin Herr Grau, eure Projektleitung\. Sagt mir, was ihr erreichen wollt/);
+ assert.match(introOf(lead),/schlage vor, wen wir noch brauchen\.$/,'the lead proposes hires; the person decides');
  assert.equal(introOf(otto),'Ich bin Otto, Entwicklung im Team. Ich ändere den Code eurer Aufgaben und sage euch, was ich geändert habe.');
  for(const j of JOBS)assert.match(j.me,/^Ich /,j.role);
  const order=teamOrder([{...otto,id:'o',created:2,active:true},{...lead,id:'l',created:5,active:true},{...kern,id:'k',created:1,active:false}]);
