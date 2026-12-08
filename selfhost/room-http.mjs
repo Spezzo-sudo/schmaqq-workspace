@@ -270,7 +270,7 @@ const actions=z.discriminatedUnion('action',[
 import {requirePermission,startRoles,can,rolesOf} from './project-roles.mjs';
 import {isRemoved} from './team-access.mjs';
 import {hiddenPractice,practiceOwner} from './practice.mjs';
-import {HIRABLE,TEAM_LIMIT} from './agent-roles.mjs';
+import {HIRABLE,jobKey,TEAM_LIMIT} from './agent-roles.mjs';
 import {showcaseOf} from './showcase.mjs';
 export function createRoomRoute({db,user,readJSON,parse,now=Date.now,live=null,previewOrigin=''}){
  ensureChatSchema(db);
@@ -379,7 +379,7 @@ export function createRoomRoute({db,user,readJSON,parse,now=Date.now,live=null,p
     if(value.active&&existing?.active===false||!existing){
      const team=agentsFor(db,value.project).filter(a=>a.active!==false&&a.id!==agentId);
      if(team.length>=TEAM_LIMIT)throw fail(409,`Das Team ist voll (${TEAM_LIMIT}). Kündige zuerst jemanden.`);
-     const taken=HIRABLE[value.role]&&team.find(a=>!a.lead&&a.role===value.role);
+     const taken=HIRABLE[value.role]&&team.find(a=>!a.lead&&jobKey(a.role)===jobKey(value.role));
      if(taken)throw fail(409,taken.name+' macht diesen Job schon.');
     }
     // The lead is a fixed part of every project. Name, face, character and model are free; leaving is not.

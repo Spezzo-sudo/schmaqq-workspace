@@ -267,7 +267,7 @@ def main():
     if effort not in EFFORTS:
         print("Hermes reasoning effort is invalid.", file=sys.stderr)
         return 3
-    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 20000:
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 40000:
         print("Hermes prompt is invalid.", file=sys.stderr)
         return 3
     try:

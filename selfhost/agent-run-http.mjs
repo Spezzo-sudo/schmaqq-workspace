@@ -9,7 +9,7 @@ import { codeRunBlocker, queueAgentCodeRun } from './agent-code.mjs';
 import { readWebPage } from './web-read.mjs';
 import { latestGeneralResult, storeMetadata, taskContract } from './team-model.mjs';
 import { EFFORT_ID, MODEL_ID, readCatalog, writeCatalog } from './model-catalog.mjs';
-import { canLead, canResearch, canReview, HIRABLE, jobOf, TEAM_LIMIT } from './agent-roles.mjs';
+import { briefingOf, canLead, canResearch, canReview, HIRABLE, jobKey, jobOf, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
 
 // Agent runs: a person asks an agent of the project, and the worker bound to THAT person produces the
 // answer. Agents belong to the project; whoever asks pays with their own AI access, for the whole run.
@@ -24,6 +24,7 @@ const SILENCE_TIMEOUT_MS = 2 * 60 * 1000; // worker stopped sending heartbeats
 const WORKER_ONLINE_MS = 45 * 1000; // last contact that still counts as "reachable"
 const MAX_CLAIM_WAIT_S = 25;
 const HISTORY_MESSAGES = 10;
+const TASK_HISTORY_MESSAGES = 40; // in a task the agent reads the whole conversation of that task, not just the last lines
 const CHAIN_LIMIT = 6; // agent answers per request a person started, before the chain asks "Weitermachen?"
 const MARKED_MESSAGES = 20;
 
@@ -459,12 +460,12 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       LEFT JOIN workspace_meta x ON x.key='room:v1:message:'||m.id
       WHERE m.channel=? AND m.rowid<? AND ${where}
       ORDER BY m.rowid DESC LIMIT ?`)
-      .all(run.project, source.sequence, ...(scope ? [scope.member, scope.peer] : topic ? [topic] : []), HISTORY_MESSAGES);
+      .all(run.project, source.sequence, ...(scope ? [scope.member, scope.peer] : topic ? [topic] : []), topic && !scope ? TASK_HISTORY_MESSAGES : HISTORY_MESSAGES);
     const agents = new Map(agentsFor(db, run.project).map(a => [a.id, a.name]));
     return rows.reverse().map(row => ({
       from: row.senderAgent === run.agent ? 'agent' : 'person',
       name: row.senderAgent ? agents.get(row.senderAgent) ?? 'Agent' : row.name,
-      body: row.body.slice(0, 600)
+      body: row.body.slice(0, topic && !scope ? 1500 : 600)
     }));
   }
 
@@ -518,7 +519,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         team: agentsFor(db, run.project).filter(a => a.active !== false).map(a => ({ name: a.name, role: a.role, lead: a.lead === true, job: jobOf(a) })).slice(0, 20),
         profile: {
           name: agent.name, role: agent.role, purpose: agent.purpose,
-          personality: agent.personality, responsibility: agent.responsibility
+          personality: agent.personality, responsibility: agent.responsibility,
+          briefing: briefingOf(agent), rules: TEAM_RULES
         },
         toolPolicy
       };
@@ -582,7 +584,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       if (!canLead(agent) || !can(db, member, run.project, 'develop')) throw fail(403, 'Einstellen schlägt nur die Projektleitung vor.');
       const team = agentsFor(db, run.project).filter(a => a.active !== false);
       if (team.length >= TEAM_LIMIT) throw fail(409, `Das Team ist voll (${TEAM_LIMIT}).`);
-      if (team.some(a => a.role === args.role)) throw fail(409, 'Für diese Rolle gibt es schon jemanden im Team.');
+      if (team.some(a => !a.lead && jobKey(a.role) === jobKey(args.role))) throw fail(409, 'Für diesen Job gibt es schon jemanden im Team.');
       if (team.some(a => a.name.toLowerCase() === args.name.toLowerCase())) throw fail(409, 'Diesen Namen gibt es schon im Team.');
       proposal = randomUUID();
       store.insertProposal({ id: proposal, run: run.id, owner, project: run.project, agent: run.agent, source_message: run.source_message,
@@ -675,7 +677,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
   function hire(member, p, now) {
     const { role, why } = JSON.parse(p.description), team = agentsFor(db, p.project).filter(a => a.active !== false);
     if (team.length >= TEAM_LIMIT) throw fail(409, `Das Team ist voll (${TEAM_LIMIT}).`);
-    if (team.some(a => a.role === role)) throw fail(409, 'Für diese Rolle gibt es schon jemanden im Team.');
+    if (team.some(a => !a.lead && jobKey(a.role) === jobKey(role))) throw fail(409, 'Für diesen Job gibt es schon jemanden im Team.');
     if (team.some(a => a.name.toLowerCase() === p.title.toLowerCase())) throw fail(409, 'Diesen Namen gibt es schon im Team.');
     const lead = team.find(a => a.lead), id = randomUUID(), job = HIRABLE[role];
     const record = {

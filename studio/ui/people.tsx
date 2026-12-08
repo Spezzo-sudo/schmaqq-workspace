@@ -3,7 +3,7 @@ import type {Studio} from './app';
 import {api,newId,q,type Agent,type CatalogModel,type Role} from './api';
 import {Face} from './avatar';
 import {FIELD_GUILD_R2_PRESETS} from './avatars';
-import {activeAgents,jobOf,JOBS,leadOf,ROLE_JOBS,TEAM_LIMIT} from './model';
+import {activeAgents,jobKey,jobOf,JOBS,leadOf,ROLE_JOBS,TEAM_LIMIT} from './model';
 import {Dialog,ErrorLine,Field,Plus,Section} from './parts';
 import {InviteLink,InviteRows,type Invite} from './account';
 
@@ -90,7 +90,7 @@ function HireForm({studio,onClose}:{studio:Studio;onClose:()=>void}){
  const {room,go}=studio;
  const team=activeAgents(room!.agents),lead=leadOf(room!.agents);
  const [role,setRole]=useState(''),[name,setName]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const taken=(r:string)=>team.find(a=>a.role===r&&!a.lead);
+ const taken=(r:string)=>team.find(a=>jobKey(a.role)===jobKey(r)&&!a.lead);
  const full=team.length>=TEAM_LIMIT;
  async function hire(){
   const job=JOBS.find(j=>j.role===role);if(!job)return;

@@ -74,7 +74,7 @@ try{
      await tab.evaluate(el=>getComputedStyle(el).outlineStyle)!=='solid')throw new Error('Sichtbarer Tastaturrahmen fehlt.');
   await tab.blur();
  },{viewport:{width:390,height:620},isMobile:true,hasTouch:true}),'Ich bin Herr Grau, eure Projektleitung');
- expect(await screen('03-hire','/?p='+project,390,async p=>{await p.getByRole('button',{name:'Team',exact:true}).click();await p.getByRole('button',{name:'Team erweitern',exact:true}).click();await p.getByRole('button',{name:'Agent einstellen',exact:true}).click();}),'Kundendienst');
+ expect(await screen('03-hire','/?p='+project,390,async p=>{await p.getByRole('button',{name:'Team',exact:true}).click();await p.getByRole('button',{name:'Team erweitern',exact:true}).click();await p.getByRole('button',{name:'Agent einstellen',exact:true}).click();}),'Gestaltung und Text');
  for(const [name,role,face] of [['Otto','developer','otto'],['Frau Kern','reviewer','frau-kern']])
   await post('/api/room',{action:'agent',id:randomUUID(),project,name,role,avatarPresetId:face,model:'x',permissions:{readProject:true,writeMessages:true,manageTasks:false,editCode:false,prepareReviews:false,delegateAgents:false}});
  const room=await (await fetch(host+'/api/room?project='+project,{headers:{Cookie:'studio_session='+session}})).json(),lead=room.agents.find(a=>a.lead);

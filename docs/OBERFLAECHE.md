@@ -122,9 +122,10 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
 - ⋯ : Projekt umbenennen, Archivieren.
 
 ### Agent einstellen (Team erweitern)
-Ein Schritt: **Job wählen** (Entwicklung, Oberflächen, Recherche, Prüfung, Sicherheit, Strategie, Gestaltung und Text,
-Kundendienst), jeder mit einem Satz, was er tut. Name ist vorgeschlagen, änderbar. „Einstellen“. Belegte Jobs sind
-ausgegraut („Otto macht das schon“), bei 6 im Team: „Das Team ist voll.“
+Ein Schritt: **Job wählen** (Entwicklung, Recherche, Prüfung, Gestaltung und Text; Leitung ist immer Herr Grau),
+jeder mit einem Satz, was er tut. Name ist vorgeschlagen, änderbar. „Einstellen“. Belegte Jobs sind ausgegraut
+(„Otto macht das schon“; wer früher als Oberflächen, Strategie oder Sicherheit eingestellt wurde, zählt zu Entwicklung,
+Recherche bzw. Prüfung), bei 5 im Team: „Das Team ist voll.“
 Alternative oben: „Lieber Herrn Grau fragen“ (öffnet seinen Direktchat).
 
 ### Agentenprofil
