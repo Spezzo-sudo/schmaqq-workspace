@@ -28,9 +28,16 @@ awaitingLive?:boolean;liveHow?:string;
  canDevelop?:boolean;canReview?:boolean;isAdmin?:boolean;selfApprove?:boolean;
  /** Names of people who may review, for "wartet auf …". */
  reviewers?:string;
+ /** Name of a colleague already asked to work on this task (his request waits or runs): nobody asks him twice. */
+ agentBusy?:string;
 };
 
 export function taskNextStep(t:TaskStepInput):TaskStep{
+ const s=nextStep(t);
+ if(t.agentBusy&&(s.action==='claim'||s.action==='start'||s.action==='edit'))return {waiting:true,text:t.agentBusy+' ist beauftragt und meldet sich im Gespräch.'};
+ return s;
+}
+function nextStep(t:TaskStepInput):TaskStep{
  if(t.cancelled)return {text:'Diese Aufgabe wurde abgebrochen.'};
  if(t.awaitingLive)return {text:'Übernommen, aber noch nicht online.'+(t.liveHow?' So geht ihr online: '+t.liveHow:' Stellt sie online und bestätigt es dann hier.'),action:'live',label:'Ist jetzt online'};
  if(t.status==='done')return t.own?{text:'Erledigt.',action:'reopen',label:'Wieder öffnen'}:{text:'Erledigt.'};
@@ -89,16 +96,18 @@ export function taskNextStep(t:TaskStepInput):TaskStep{
 export type TaskSummaryInput={status:string;assignee:string|null;awaitingLive?:boolean;contract:{kind:'general'|'code';blocked:string;cancelled:boolean;requiresReview:boolean};
  completion:{ready:boolean;result:{owner:string;state:string;shared?:boolean;integrated?:boolean;workflow?:string}|null}};
 export type TaskSummary={text:string;mine:boolean;group:'mine'|'open'|'others'|'done'};
-export function taskSummary(t:TaskSummaryInput,me:string,name:(id:string)=>string,{selfApprove=false}:{selfApprove?:boolean}={}):TaskSummary{
+/** `agent`: name of a colleague working in the task right now; a task nobody took is then running, not open. */
+/** `canReview`: whether I may approve others' results; without it their waiting results are not mine to act on. */
+export function taskSummary(t:TaskSummaryInput,me:string,name:(id:string)=>string,{selfApprove=false,agent,canReview=true}:{selfApprove?:boolean;agent?:string|null;canReview?:boolean}={}):TaskSummary{
  if(t.contract.cancelled)return {text:'Abgebrochen',mine:false,group:'done'};
  if(t.awaitingLive)return {text:'Übernommen – noch nicht online',mine:t.assignee===me,group:t.assignee===me?'mine':'others'};
  if(t.status==='done')return {text:'Erledigt',mine:false,group:'done'};
  const own=t.assignee===me,who=t.assignee?name(t.assignee):'',r=t.completion.result;
- if(!t.assignee)return {text:'Noch niemand kümmert sich darum',mine:false,group:'open'};
+ if(!t.assignee)return agent?{text:agent+' ist dran',mine:false,group:'others'}:{text:'Noch niemand kümmert sich darum',mine:false,group:'open'};
  if(t.contract.blocked)return {text:'Hängt fest: '+t.contract.blocked,mine:own,group:own?'mine':'others'};
  const waiting=r&&(t.contract.kind==='code'?r.shared&&!r.integrated:t.contract.requiresReview)&&r.state!=='approved';
  if(r&&waiting&&r.state==='changes_requested')return r.owner===me?{text:'Änderung gewünscht – bitte überarbeiten',mine:true,group:'mine'}:{text:who+' überarbeitet es',mine:false,group:'others'};
- if(r&&waiting)return r.owner===me?(selfApprove?{text:'Selbst anschauen und freigeben',mine:true,group:'mine'}:{text:'Wartet darauf, dass jemand es anschaut',mine:false,group:'others'}):{text:'Bitte anschauen und freigeben',mine:true,group:'mine'};
+ if(r&&waiting)return r.owner===me?(selfApprove?{text:'Selbst anschauen und freigeben',mine:true,group:'mine'}:{text:'Wartet darauf, dass jemand es anschaut',mine:false,group:'others'}):canReview?{text:'Bitte anschauen und freigeben',mine:true,group:'mine'}:{text:'Wartet auf die Freigabe',mine:false,group:'others'};
  if(t.completion.ready)return own?{text:'Fertig – bitte abschliessen',mine:true,group:'mine'}:{text:who+' kann abschliessen',mine:false,group:'others'};
  if(r&&t.contract.kind==='code'&&r.state==='approved'&&!r.integrated)return r.owner===me?{text:'Freigegeben – bitte übernehmen',mine:true,group:'mine'}:{text:'Freigegeben – '+who+' übernimmt',mine:false,group:'others'};
  if(own)return {text:t.status==='todo'?'Du bist dran – noch nicht begonnen':'Du bist dran',mine:true,group:'mine'};
@@ -107,24 +116,26 @@ export function taskSummary(t:TaskSummaryInput,me:string,name:(id:string)=>strin
 
 /** The whole way of a task as a timeline: what is done, what is now, what comes. */
 export type Stage={label:string;state:'done'|'now'|'next';detail:string};
-export type StageInput={kind:'general'|'code';status:string;requiresReview:boolean;cancelled:boolean;own:boolean;person:string|null;
+/** `selfApprove`: the project lets its admin approve alone and the viewer is that admin ("Admin darf allein freigeben"). */
+export type StageInput={kind:'general'|'code';status:string;requiresReview:boolean;cancelled:boolean;own:boolean;person:string|null;selfApprove?:boolean;
  result:{shared?:boolean;state:string;integrated?:boolean;stale?:boolean;automatic?:boolean}|null;
  liveMode?:'merge'|'manual';liveHow?:string;live:boolean};
 export function taskStages(t:StageInput):Stage[]{
  const r=t.result,who=t.own?'Du':t.person??'Wer übernimmt?';
+ const look=t.selfApprove?'Du schaust es an und gibst frei':null;
  const marks=(done:boolean[])=>{const now=done.findIndex(d=>!d);return done.map((d,i)=>d?'done':i===now&&!t.cancelled?'now':'next') as Stage['state'][];};
  if(t.kind==='general'){
   const written=!!r&&r.state!=='changes_requested',approved=!t.requiresReview||r?.state==='approved',finished=t.status==='done';
   const labels=t.requiresReview?['Erledigen','Anschauen','Fertig']:['Erledigen','Fertig'];
   const done=t.requiresReview?[written,written&&approved,finished]:[written,finished];
-  const details=t.requiresReview?[t.person?who+(t.own?' schreibst':' schreibt')+' das Ergebnis auf':'Noch niemand kümmert sich darum','Jemand anderes liest es und gibt es frei','Die Aufgabe wird abgeschlossen']:[t.person?who+(t.own?' schreibst':' schreibt')+' das Ergebnis auf':'Noch niemand kümmert sich darum','Die Aufgabe wird abgeschlossen'];
+  const details=t.requiresReview?[t.person?who+(t.own?' schreibst':' schreibt')+' das Ergebnis auf':'Noch niemand kümmert sich darum',look??'Jemand anderes liest es und gibt es frei','Die Aufgabe wird abgeschlossen']:[t.person?who+(t.own?' schreibst':' schreibt')+' das Ergebnis auf':'Noch niemand kümmert sich darum','Die Aufgabe wird abgeschlossen'];
   return marks(done).map((state,i)=>({label:labels[i],state,detail:details[i]}));
  }
  const changed=!!r?.shared&&!r.stale&&r.state!=='changes_requested',approved=changed&&r?.state==='approved',merged=!!r?.integrated;
  const live=t.liveMode==='merge'?merged:t.liveMode==='manual'?t.live:false;
  return marks([changed,approved,merged,live]).map((state,i)=>({state,...[
   {label:'Ändern',detail:!t.person?'Noch niemand kümmert sich darum':t.own?'Du änderst es – selbst oder mit KI':t.person+' ändert es'},
-  {label:'Anschauen',detail:'Jemand anderes schaut es an und tippt „Diese Fassung freigeben“'},
+  {label:'Anschauen',detail:look??'Jemand anderes schaut es an und tippt „Diese Fassung freigeben“'},
   {label:'Übernehmen',detail:(t.own?'Du drückst':who+' drückt')+' „Übernehmen“'},
   {label:'Online',detail:t.liveMode==='merge'?'Geht beim Übernehmen von selbst online':t.liveMode==='manual'?(t.liveHow||'Ihr stellt sie selbst online')+' – danach „Ist jetzt online“':'Noch nicht festgelegt – unter Einstellungen'}
  ][i]}));

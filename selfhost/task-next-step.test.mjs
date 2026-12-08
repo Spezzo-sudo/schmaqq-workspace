@@ -131,3 +131,28 @@ test('a copy behind the shared state is brought up to date first, and a stale me
  const failedUpdate=step({failure:{action:'update',text:'Die Arbeitskopie konnte nicht auf den neuen Stand gebracht werden.',detail:'… page.txt …',mine:true}});
  assert.equal(failedUpdate.action,undefined);assert.match(failedUpdate.text,/page\.txt/);
 });
+
+test('ehrlich anzeigen (08.12.2026): one request per colleague, four groups, the approval step as the project has it',()=>{
+ // A colleague already asked: no second "<Name> beauftragen".
+ for(const change of [{assigned:false},{status:'todo'},{hasCopy:false}]){
+  const s=step({...change,agentBusy:'Otto'});
+  assert.equal(s.action,undefined);assert.equal(s.waiting,true);assert.match(s.text,/^Otto ist beauftragt/);
+ }
+ assert.equal(step({agentBusy:'Otto'}).action,'submit','a change to look at stays the next step');
+ // Lists: a task nobody took is open; with a colleague working on it, it is running.
+ const t={status:'doing',assignee:null,contract:{kind:'code',blocked:'',cancelled:false,requiresReview:true},completion:{ready:false,result:null}};
+ assert.equal(taskSummary(t,'me',()=>'').group,'open');
+ assert.deepEqual(taskSummary(t,'me',()=>'',{agent:'Otto'}),{text:'Otto ist dran',mine:false,group:'others'});
+ // Timeline: who looks at it follows the project rule.
+ const base={kind:'code',status:'doing',requiresReview:true,cancelled:false,own:true,person:'Marco',result:null,live:false};
+ assert.match(taskStages(base)[1].detail,/^Jemand anderes/);
+ assert.equal(taskStages({...base,selfApprove:true})[1].detail,'Du schaust es an und gibst frei');
+ assert.equal(taskStages({...base,kind:'general',selfApprove:true})[1].detail,'Du schaust es an und gibst frei');
+});
+
+test('task list: a result waiting for approval is "Bei dir" only for someone who may approve',async()=>{
+ const {taskSummary}=await import('../studio/ui/next-step.ts');
+ const t={status:'review',assignee:'a',contract:{kind:'general',blocked:'',cancelled:false,requiresReview:true},completion:{ready:false,result:{owner:'a',state:'submitted',shared:true}}};
+ assert.equal(taskSummary(t,'b',()=>'Anna').group,'mine');
+ assert.deepEqual(taskSummary(t,'b',()=>'Anna',{canReview:false}),{text:'Wartet auf die Freigabe',mine:false,group:'others'});
+});

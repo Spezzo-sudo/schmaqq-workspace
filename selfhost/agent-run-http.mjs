@@ -5,11 +5,11 @@ import { can, requirePermission } from './project-roles.mjs';
 import { agentsFor, buildRoomContext, listRoomTasks, insertRoomTask } from './room-http.mjs';
 import { agentRunStore, ensureAgentRunSchema } from './agent-run-store.mjs';
 import { ensureChatSchema, inheritScope, isShared, privateScope } from './chat-scope.mjs';
-import { codeRunBlocker, queueAgentCodeRun } from './agent-code.mjs';
+import { codeReadiness, codeRunBlocker, queueAgentCodeRun } from './agent-code.mjs';
 import { readWebPage } from './web-read.mjs';
 import { latestGeneralResult, storeMetadata, taskContract } from './team-model.mjs';
 import { EFFORT_ID, MODEL_ID, readCatalog, writeCatalog } from './model-catalog.mjs';
-import { briefingOf, canLead, canResearch, canReview, HIRABLE, jobKey, jobOf, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
+import { briefingOf, canCode, canLead, canResearch, canReview, HIRABLE, jobKey, jobOf, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
 
 // Agent runs: a person asks an agent of the project, and the worker bound to THAT person produces the
 // answer. Agents belong to the project; whoever asks pays with their own AI access, for the whole run.
@@ -344,6 +344,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       models,
       catalog: readCatalog(db),
       online: hasWorker(member.id) && workerOnline(member.id, now),
+      // Not connected (no chat place or ChatGPT not signed in) is something the person can fix; not reachable is not.
+      connected: chatConnection(member, now).state === 'connected',
       runs: [...runs.map(run => summary(run, position(run))), ...missing]
     };
   }
@@ -696,6 +698,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
   /**
    * The lead named who takes a task: that colleague starts in the task's conversation, paid by whoever accepted.
    * Each task is its own chain (the colleague, then a reviewer), so Stopp and the limit count per task.
+   * Returns { run } when the colleague got in line, { setup, agent } when a developer cannot change code yet (no code,
+   * no working place, no ChatGPT for coding: nothing is queued, the task waits for him), or null (nobody to start).
    */
   function handOver(member, { project, lead: leadId, title, description, target: targetId }, task, now) {
     const target = targetId && agentsFor(db, project).find(a => a.id === targetId && a.active !== false && !a.lead);
@@ -703,6 +707,14 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     // No queue limit here (owner, 24.11.2026): the person accepted the plan, so the named colleague always gets in line
     // (at most PLAN_TASKS per plan). Before, a full queue left the task without anyone working on it, silently.
     if (!target || !lead) return null;
+    metaPut('room:v1:task-who:' + task, { agent: target.id, at: now });
+    // A developer in a code task only starts when his code run can happen (08.12.2026): otherwise his answer would only
+    // say that he cannot. The task waits; its "Jetzt" names the setup step and then "<Name> beauftragen".
+    const row = db.prepare('SELECT * FROM tasks WHERE id=?').get(task);
+    if (row && canCode(target) && taskContract(db, row).kind === 'code') {
+      const setup = codeReadiness(db, { member, project, task });
+      if (setup) return { setup, agent: target };
+    }
     const messageId = randomUUID(), next = randomUUID();
     const body = '@' + target.name + ' bitte übernimm: ' + title + (description ? '\n' + description.slice(0, 800) : '');
     db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(messageId, project, member.id, body, now);
@@ -710,7 +722,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       kind: 'agent', origin: 'verified-run', senderAgent: lead.id, replyTo: null, recipient: target.id, recipientKind: 'agent', topicTask: task, chain: next
     }));
     store.insertRun({ id: next, owner: member.id, project, agent: target.id, source_message: messageId, model: modelFor(target), status: 'queued', created: now });
-    return next;
+    // Handed over is in work: the task no longer offers "<Name> beauftragen" a second time.
+    return { run: next, agent: target };
   }
 
   /**
@@ -895,15 +908,23 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
    * Work never stays hidden: tasks that came out of a private chat with an agent appear as a card in the
    * project chat ("aus Marcos Gespräch mit Herr Grau"). The chat itself stays private.
    */
-  function announce(member, proposal, agent, tasks, now) {
+  function announce(member, proposal, agent, tasks, now, handed = []) {
     if (!privateScope(db, proposal.message) || !tasks.length) return;
     const id = randomUUID();
     const titles = tasks.map(t => db.prepare('SELECT title FROM tasks WHERE id=?').get(t)?.title).filter(Boolean);
+    // Per task only what really happened: who started, who starts once the setup is done, or that it waits.
+    const notes = tasks.map((t, i) => {
+      const title = titles[i] ?? proposal.title, h = handed[i];
+      if (h?.run) return `${title}: ${h.agent.name} fängt an`;
+      if (h?.setup) return `${title}: ${h.agent.name} ist vorgesehen. ` + (h.setup === 'signin' ? 'Erst ChatGPT verbinden'
+        : h.setup === 'workplace' ? 'Erst muss der Arbeitsplatz bereit sein' : 'Erst GitHub einrichten') + ', dann in der Aufgabe beauftragen';
+      return `${title}: wartet auf jemanden`;
+    });
     const body = (tasks.length > 1 ? `Plan „${proposal.title}“ mit ${tasks.length} Aufgaben` : `Neue Aufgabe „${titles[0] ?? proposal.title}“`)
-      + ` aus ${member.name}s Gespräch mit ${agent.name}.`;
+      + ` aus ${member.name}s Gespräch mit ${agent.name}.` + '\n' + notes.join('\n');
     db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(id, proposal.project, member.id, body, now);
     db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('room:v1:message:' + id, JSON.stringify({
-      kind: 'card', origin: 'human', replyTo: null, card: { from: 'direct', agent: agent.id, tasks, titles }
+      kind: 'card', origin: 'human', replyTo: null, card: { from: 'direct', agent: agent.id, tasks, titles, notes }
     }));
   }
 
@@ -956,22 +977,24 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         return { task: created.task, who, item };
       });
       // The colleague the lead named for a task starts on it, as with a single task. "Mensch" or nobody: the task waits.
-      const started = tasks.map(({ task, who, item }) => who
+      const handed = tasks.map(({ task, who, item }) => who
         ? handOver(member, { project: p.project, lead: p.agent, title: item.title, description: item.done_when ? 'Fertig, wenn: ' + item.done_when : '', target: who.id }, task, now)
-        : null).filter(Boolean);
+        : null);
+      const started = handed.map(h => h?.run).filter(Boolean);
       const ids = tasks.map(t => t.task);
       store.updateProposal(p.id, { status: 'accepted', task: JSON.stringify(ids), decided_by: member.id, decided: now, updated: now });
-      announce(member, p, agent, ids, now);
+      announce(member, p, agent, ids, now, handed);
       return { ok: true, status: 'accepted', task: ids[0], tasks: ids, ...(started.length ? { started } : {}) };
     }
     const created = insertRoomTask(db, member, {
       project: p.project, title: p.title, description: p.description, kind: p.kind, source: p.message
     }, now);
     store.updateProposal(p.id, { status: 'accepted', task: created.task, decided_by: member.id, decided: now, updated: now });
-    announce(member, p, agent, [created.task], now);
     const who = metaGet('room:v1:proposal-who:' + p.id)?.agent;
-    const started = created.reused || !who ? null
+    const handed = created.reused || !who ? null
       : handOver(member, { project: p.project, lead: p.agent, title: p.title, description: p.description, target: who }, created.task, now);
+    announce(member, p, agent, [created.task], now, [handed]);
+    const started = handed?.run ?? null;
     return { ok: true, status: 'accepted', task: created.task, ...(started ? { started } : {}) };
   }
 

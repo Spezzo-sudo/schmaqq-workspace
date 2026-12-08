@@ -86,7 +86,7 @@ export function Chat({studio,place}:{studio:Studio;place:ChatPlace}){
     onDecide={(p,decision)=>void act(()=>api('/api/agent-proposals/decide',{proposal:p.id,decision}))}
     onShare={()=>void act(()=>api('/api/room',{action:'share',project,id:newId(),message:m.id}))}
     nameOf={nameOf} taskTitle={id=>room!.tasks.find(t=>t.id===id)?.title??'Aufgabe'}/>)}
-   {placeRuns.map(r=><RunLine key={r.id} run={r} agent={agentOf(r.agent)} now={now} online={runs.online!==false}
+   {placeRuns.map(r=><RunLine key={r.id} run={r} agent={agentOf(r.agent)} now={now} online={runs.online!==false} connected={runs.connected!==false} onConnect={()=>go({page:'account',account:'ki'})}
     onStop={()=>void act(()=>api('/api/agent-runs/cancel',{run:r.id}).then(()=>studio.reloadRuns()))}
     onRetry={()=>void act(()=>ask(r.message,r.agent,true))}/>)}
   </div>
@@ -106,8 +106,9 @@ function Bubble({m,me,place,agent,to,photo,canTalk,marking,onMark,onOpenTask,onD
  const mine=!agent&&m.author===me&&m.kind!=='card';
  const selected=marking?.includes(m.id);
  if(m.kind==='card'&&m.card)return <div className="ui-card-line">
-  <span>{m.card.from==='direct'?m.body.replace(/^.*?(aus \S+ Gespräch mit .*)$/,'Neu $1'):m.card.tasks.length>1?'Neue Aufgaben':'Neue Aufgabe'}</span>
+  <span>{m.card.from==='direct'?m.body.split('\n')[0].replace(/^.*?(aus \S+ Gespräch mit .*)$/,'Neu $1'):m.card.tasks.length>1?'Neue Aufgaben':'Neue Aufgabe'}</span>
   {m.card.tasks.slice(0,6).map((t,i)=><button key={t} className="ui-chip" onClick={()=>onOpenTask(t)}>{m.card!.titles[i]??'Aufgabe'} ›</button>)}
+  {m.card.notes?.map((n,i)=><small key={i} className="ui-muted ui-card-note">{n}</small>)}
  </div>;
  // In the project chat, a task's conversation shows as one line that opens it.
  const inTask=place.kind==='group'&&m.inTask?m.inTask:null;
@@ -137,7 +138,7 @@ function ProposalCard({p,busy,onDecide,onOpenTask,nameOf}:{p:Proposal;busy:boole
   <b>{p.kind==='hire'?`${p.title} für ${job?.title??'das Team'}`:p.title}</b>
   {p.kind==='plan'&&p.plan&&<ol>{p.plan.tasks.map((t,i)=><li key={i}><span>{t.title}</span><small>{t.who&&t.who!=='Mensch'?t.who:'jemand von euch'}{t.done_when?' · Fertig, wenn: '+t.done_when:''}</small>
    {p.tasks?.[i]&&<button className="ui-link" onClick={()=>onOpenTask(p.tasks![i])}>Öffnen ›</button>}</li>)}</ol>}
-  {p.kind==='plan'&&!!p.plan?.hire.length&&<p className="ui-muted">Fehlt im Team: {p.plan.hire.map(h=>h.role).join(', ')}. Herr Grau kann dafür jemanden einstellen.</p>}
+  {p.kind==='plan'&&!!p.plan?.hire.length&&<p className="ui-muted">Fehlt im Team: {p.plan.hire.map(h=>h.role).join(', ')}. Herr Grau kann dafür jemanden vorschlagen.</p>}
   {p.kind==='hire'&&<p className="ui-muted">{job?.does}</p>}
   {p.kind!=='plan'&&p.kind!=='hire'&&p.description&&<p className="ui-muted">{p.description.slice(0,300)}</p>}
   {p.who&&p.kind!=='plan'&&<p className="ui-muted">Übernimmt: {nameOf(p.who)}</p>}
@@ -150,9 +151,10 @@ function ProposalCard({p,busy,onDecide,onOpenTask,nameOf}:{p:Proposal;busy:boole
  </div>;
 }
 
-function RunLine({run,agent,now,online,onStop,onRetry}:{run:Run;agent:Agent|null;now:number;online:boolean;onStop:()=>void;onRetry:()=>void}){
- const line=runLine(run,agent?.name??'Agent',now,online);if(!line)return null;
+function RunLine({run,agent,now,online,connected,onConnect,onStop,onRetry}:{run:Run;agent:Agent|null;now:number;online:boolean;connected:boolean;onConnect:()=>void;onStop:()=>void;onRetry:()=>void}){
+ const line=runLine(run,agent?.name??'Agent',now,online,connected);if(!line)return null;
  return <div className={'ui-run '+line.tone}><Face agent={agent} size={24} working={line.tone==='work'}/><span>{line.text}</span>
+  {line.connect&&<button className="ui-link" onClick={onConnect}>Zu „KI-Zugänge“</button>}
   {line.stop&&<button className="ui-link" onClick={onStop}>Stopp</button>}{line.retry&&<button className="ui-link" onClick={onRetry}>Nochmal</button>}</div>;
 }
 

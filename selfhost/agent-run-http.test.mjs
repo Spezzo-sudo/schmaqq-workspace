@@ -301,12 +301,56 @@ test('planning: the lead proposes a few tasks in one run; accepting the plan cre
  assert.deepEqual(state.tasks.map(t=>t.title).sort(),['Nutzen in drei Punkten festlegen','Überschrift kürzen'],'the tasks belong to the project, whoever asked');
  const accepted=(await room()).messages.find(m=>m.id===done.data.message).proposalCard;
  assert.deepEqual([accepted.status,accepted.tasks.length],['accepted',2]);
- // Herr Grau distributes: the colleague named for a task starts on it; the task for "Mensch" waits for a person.
- assert.equal(a.data.started.length,1,'one colleague starts, once');
- const started=f.app.db.prepare('SELECT agent,status FROM agent_runs WHERE id=?').get(a.data.started[0]);
- assert.deepEqual([started.agent,started.status],[mara,'queued']);
- const thread=(await f.get('/api/collaboration/task?id='+state.tasks.find(t=>t.title==='Überschrift kürzen').id,{cookie:alice.cookie})).data.thread;
- assert.ok(thread.some(m=>/^@Mara bitte übernimm: Überschrift kürzen/.test(m.body)),'the hand-over is in the task conversation');
+ // Herr Grau distributes. Mara develops, but the project has no code yet (08.12.2026): she is not started, nothing
+ // misleading is posted, the task stays open with her named, and its "Jetzt" names the setup step.
+ assert.equal(a.data.started,undefined,'a developer without code to change is not put in line');
+ assert.equal(f.app.db.prepare('SELECT count(*) AS n FROM agent_runs WHERE agent=? AND status=?').get(mara,'queued').n,0);
+ const codeTask=state.tasks.find(t=>t.title==='Überschrift kürzen');
+ const detail=(await f.get('/api/collaboration/task?id='+codeTask.id,{cookie:alice.cookie})).data;
+ assert.ok(!detail.thread.some(m=>/bitte übernimm/.test(m.body)),'no hand-over message for a run that cannot happen');
+ assert.deepEqual([detail.task.status,detail.task.assignee,detail.task.intended,detail.task.agentRun,detail.coding.setup],['todo',null,mara,null,'code']);
+ // The card in the project chat says what really happens with each task.
+ const card2=(await room(bob)).messages.find(m=>m.kind==='card');
+ assert.deepEqual(card2.card.notes,['Überschrift kürzen: Mara ist vorgesehen. Erst GitHub einrichten, dann in der Aufgabe beauftragen','Nutzen in drei Punkten festlegen: wartet auf jemanden']);
+ // A working place on the team's server: then ChatGPT for coding is the one missing step.
+ const device=randomUUID();
+ f.app.db.prepare('INSERT INTO devices(id,owner,name,hash,seen,revoked) VALUES(?,?,?,?,?,0)').run(device,alice.id,'Werkstatt',randomUUID(),Date.now()+3600000);
+ f.app.db.prepare('INSERT INTO runner_project_state(device,projects,updated) VALUES(?,?,?)').run(device,JSON.stringify([{id:project,check:true}]),Date.now());
+ f.app.db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('executor:v1:host:'+device,JSON.stringify({kind:'server',os:'linux',arch:'x64',node:'24',cpus:2,memoryMb:2048}));
+ assert.equal((await f.get('/api/collaboration/task?id='+codeTask.id,{cookie:alice.cookie})).data.coding.setup,'signin');
+ const general=(await f.get('/api/collaboration/task?id='+state.tasks.find(t=>t.title!=='Überschrift kürzen').id,{cookie:alice.cookie})).data;
+ assert.equal(general.coding,null,'no setup step for a task without code');
+});
+
+test('hand-over: a colleague who can start gets in line once, the task is in work, and the app sees him working',async t=>{
+ const f=await fixture(t),[alice]=f.members,[worker]=f.secrets,w={token:worker.token};
+ const project=(await f.post('/api/room',{action:'create',id:randomUUID(),title:'Los',description:'',members:[]},{cookie:alice.cookie})).data.project;
+ const lead=(await f.get('/api/room?project='+project,{cookie:alice.cookie})).data.agents[0];
+ const mara=(await f.post('/api/room',{action:'agent',id:randomUUID(),project,name:'Mara',role:'frontend',avatarPresetId:'mara',model:'x'},{cookie:alice.cookie})).data.agentId;
+ const nova=(await f.post('/api/room',{action:'agent',id:randomUUID(),project,name:'Nova',role:'creative',avatarPresetId:'nova',model:'x'},{cookie:alice.cookie})).data.agentId;
+ // Alice's own PC holds the project: no ChatGPT for coding needed there.
+ const device=randomUUID();
+ f.app.db.prepare('INSERT INTO devices(id,owner,name,hash,seen,revoked) VALUES(?,?,?,?,?,0)').run(device,alice.id,'Alices PC',randomUUID(),Date.now()+3600000);
+ f.app.db.prepare('INSERT INTO runner_project_state(device,projects,updated) VALUES(?,?,?)').run(device,JSON.stringify([{id:project,check:true}]),Date.now());
+ const message=randomUUID();
+ await f.post('/api/room',{action:'message',id:message,project,recipient:lead.id,direct:true,body:'Mach einen Plan.'},{cookie:alice.cookie});
+ await f.post('/api/agent-runs',{project,agent:lead.id,message},{cookie:alice.cookie});
+ const job=(await f.post('/api/agent-worker/claim',{},w)).data.job;
+ const plan={goal:'Ziel',tasks:[{title:'Knopf',done_when:'a',kind:'code',who:'Mara'},{title:'Text',done_when:'b',kind:'general',who:'Nova'},{title:'Weg',done_when:'c',kind:'general',who:'Niemand'}],hire:[]};
+ assert.equal((await f.post('/api/agent-worker/tool',{run:job.run,lease:job.lease,callId:randomUUID().slice(0,16),tool:'plan.propose',args:plan},w)).status,200);
+ const done=await f.post('/api/agent-worker/finish',{run:job.run,lease:job.lease,status:'completed',output:'Plan steht.'},w);
+ const room=async()=>(await f.get('/api/room?project='+project,{cookie:alice.cookie})).data;
+ const card=(await room()).messages.find(m=>m.id===done.data.message).proposalCard;
+ const accepted=await f.post('/api/agent-proposals/decide',{proposal:card.id,decision:'accept'},{cookie:alice.cookie});
+ assert.equal(accepted.data.started.length,2,'Mara (code, ready) and Nova (no code) start; nobody for the unknown name');
+ const tasks=(await f.get('/api/team?project='+project,{cookie:alice.cookie})).data.tasks;
+ const byTitle=title=>tasks.find(x=>x.title===title);
+ assert.deepEqual([byTitle('Knopf').status,byTitle('Knopf').agentRun],['todo',{agent:mara,status:'queued'}],'handed over: the active run shows the work, the task stays open until someone takes it');
+ assert.deepEqual([byTitle('Text').status,byTitle('Text').agentRun?.agent],['todo',nova]);
+ assert.deepEqual([byTitle('Weg').status,byTitle('Weg').agentRun],['todo',null],'nobody started: the task stays open');
+ assert.deepEqual((await room()).messages.find(m=>m.kind==='card').card.notes,['Knopf: Mara fängt an','Text: Nova fängt an','Weg: wartet auf jemanden']);
+ const runs=(await f.get('/api/agent-runs?project='+project,{cookie:alice.cookie})).data;
+ assert.equal(runs.connected,true,'a fixed chat place counts as connected');
 });
 
 test('models: every agent has its own model and thinking level; the catalog is offered; only the spelling is checked',async t=>{
@@ -635,6 +679,10 @@ test('company: the lead proposes a task for a colleague, who starts once it is a
  message=await finish(job);
  const proposal=(await room()).messages.find(m=>m.id===message).proposalCard;
  assert.equal(proposal.who,otto.id);
+ // Otto changes code: he only starts once the project has a working place (08.12.2026).
+ const device=randomUUID();
+ f.app.db.prepare('INSERT INTO devices(id,owner,name,hash,seen,revoked) VALUES(?,?,?,?,?,0)').run(device,alice.id,'Alices PC',randomUUID(),Date.now()+3600000);
+ f.app.db.prepare('INSERT INTO runner_project_state(device,projects,updated) VALUES(?,?,?)').run(device,JSON.stringify([{id:project,check:true}]),Date.now());
  const accepted=await f.post('/api/agent-proposals/decide',{proposal:proposal.id,decision:'accept'},{cookie:alice.cookie});
  assert.ok(accepted.data.started);
  const next=(await f.post('/api/agent-worker/claim',{},w)).data.job;

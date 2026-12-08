@@ -1,9 +1,10 @@
 import {useEffect,useId,useState} from 'react';
 import type {Studio} from './app';
-import {api,newId,plural,q,when,type Message,type TeamChat,type TeamTask} from './api';
+import {accessOf,api,newId,plural,q,when,type Message,type TeamChat,type TeamTask} from './api';
 import {Face,photoOf} from './avatar';
 import {Chat} from './chat';
 import {activeAgents,jobOf,messagesOf,runActive,taskState,teamOrder} from './model';
+import {taskSummary,type TaskSummary} from './next-step';
 import {Bar,Brand,Dialog,ErrorLine,Field,Info,Plus} from './parts';
 import {ProfileDialog,TeamExpand} from './people';
 
@@ -69,25 +70,33 @@ export function ProjectScreen({studio}:{studio:Studio}){
  </section>;
 }
 
-/** Who in the team took a task: the last colleague it was handed to in its conversation. */
-export function agentOnTask(studio:Studio,task:string):string|null{
- const room=studio.room;if(!room)return null;
- const handed=[...room.messages].reverse().find(m=>m.topicTask===task&&m.recipientKind==='agent'&&m.recipient);
- return handed?(room.agents??[]).find(a=>a.id===handed.recipient&&a.active!==false)?.name??null:null;
-}
 export const projectTasks=(studio:Studio):TeamTask[]=>studio.team.tasks.filter(t=>t.project===studio.room?.project.id);
-const openCount=(studio:Studio)=>projectTasks(studio).filter(t=>t.status!=='done'&&t.assignee===studio.me.id).length;
+/** The colleague working in a task right now (his request waits or runs), from my runs and the server's view. */
+function agentWorking(studio:Studio,t:TeamTask):string|null{
+ const room=studio.room;if(!room)return null;
+ const mine=studio.runs.runs.find(r=>runActive(r)&&room.messages.find(m=>m.id===r.message)?.topicTask===t.id);
+ const id=mine?.agent??t.agentRun?.agent;
+ return id?(room.agents??[]).find(a=>a.id===id)?.name??'Ein Agent':null;
+}
+/** Where a task belongs for me: Bei dir · Offen · Läuft · Erledigt (same rules as everywhere, see taskSummary). */
+function summaryOf(studio:Studio,t:TeamTask):TaskSummary{
+ const room=studio.room,access=accessOf(studio.roles,studio.me.id);
+ return taskSummary(t,studio.me.id,id=>room?.members.find(m=>m.id===id)?.name??'Jemand',{selfApprove:access.selfApprove,agent:agentWorking(studio,t),canReview:access.review});
+}
+const openCount=(studio:Studio)=>projectTasks(studio).filter(t=>summaryOf(studio,t).group==='mine').length;
 
 function TaskList({studio}:{studio:Studio}){
- const {me,go,room}=studio;
+ const {go,room}=studio;
  const [adding,setAdding]=useState(false);
  const tasks=projectTasks(studio);
- const groups=[
-  {title:'Bei dir',items:tasks.filter(t=>t.status!=='done'&&t.assignee===me.id)},
-  {title:'Läuft',items:tasks.filter(t=>t.status!=='done'&&t.assignee!==me.id)},
-  {title:'Erledigt',items:tasks.filter(t=>t.status==='done')}
- ];
- const nameOf=(t:TeamTask)=>agentOnTask(studio,t.id)??(t.assignee?room!.members.find(m=>m.id===t.assignee)?.name??'Jemand':'noch niemand');
+ const group=new Map(tasks.map(t=>[t.id,summaryOf(studio,t).group]));
+ const groups=([['mine','Bei dir'],['open','Offen'],['others','Läuft'],['done','Erledigt']] as const)
+  .map(([key,title])=>({title,items:tasks.filter(t=>group.get(t.id)===key)}));
+ // An agent is named only while he works on the task; otherwise the person who has it, or nobody.
+ const nameOf=(t:TeamTask)=>{
+  const intended=t.intended?room!.agents?.find(a=>a.id===t.intended)?.name:null;
+  return agentWorking(studio,t)??(t.assignee?room!.members.find(m=>m.id===t.assignee)?.name??'Jemand':intended?intended+' (vorgesehen)':'noch niemand');
+ };
  return <div className="ui-tasks">
   {studio.roles?.mine.some(r=>r==='admin'||r==='developer')&&<div className="ui-tasks-head"><button className="ui-btn" onClick={()=>setAdding(true)}><Plus/> Aufgabe</button></div>}
   {tasks.length===0&&<p className="ui-muted center">Noch keine Aufgaben. Sag Herrn Grau im Chat, was ihr erreichen wollt, dann macht er einen Plan. Oder leg selbst eine an.</p>}

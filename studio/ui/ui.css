@@ -179,6 +179,7 @@ a.ui-btn{text-decoration:none;color:var(--ink)}
 .ui-mark.c0{background:#3b6fd8}.ui-mark.c1{background:#2e8b57}.ui-mark.c2{background:#e67e22}.ui-mark.c3{background:#8e44ad}
 .ui-task-ref{display:block;font-size:12px;color:var(--approve);font-weight:700;margin-bottom:2px}
 .ui-card-line{align-self:center;background:var(--deep);border-radius:12px;padding:8px 12px;font-size:14px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:92%}
+.ui-card-note{flex-basis:100%}
 .ui-proposal{margin-top:8px;border:1.5px solid var(--ink);border-radius:12px;padding:10px 12px;background:#fff;display:flex;flex-direction:column;gap:4px}
 .ui-proposal.accepted{border-color:var(--ok)}.ui-proposal.rejected{opacity:.6;border-color:var(--line)}
 .ui-proposal ol{margin:4px 0;padding-left:20px}.ui-proposal li{margin:4px 0}.ui-proposal li small{display:block;color:var(--muted)}

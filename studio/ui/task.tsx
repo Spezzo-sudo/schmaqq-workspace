@@ -2,9 +2,8 @@ import {useCallback,useEffect,useMemo,useState} from 'react';
 import type {Studio} from './app';
 import {accessOf,api,newId,q,type Resource,type TaskDetail} from './api';
 import {Chat} from './chat';
-import {agentOnTask} from './project';
 import {CodeSignIn} from './account';
-import {activeAgents,jobOf,taskState} from './model';
+import {activeAgents,jobOf,runActive,taskState} from './model';
 import {taskNextStep,type TaskStepAction} from './next-step';
 import {Bar,Dialog,ErrorLine,Field,More} from './parts';
 import {outsideScope,splitDiff} from './diff';
@@ -31,7 +30,13 @@ export function TaskScreen({studio}:{studio:Studio}){
  const server=serverFor(resources,room.project.id,me.id);
  const stale=contract.kind==='code'&&!!result&&!result.integrated&&(result.changedAfter===true||(result.contractRevision??0)!==contract.revision);
  const review=detail.reviews[0];
- const meta=room.meta;
+ const meta=room.meta,team=activeAgents(room.agents);
+ // The colleague the lead named for this task; a developer named for a code task is the one to ask.
+ const named=team.find(a=>a.id===task.intended)??null;
+ const coder=(contract.kind==='code'&&named&&jobOf(named).code?named:null)??team.find(a=>jobOf(a).code);
+ // Somebody already asked a colleague here (my request, or anyone's the server knows of): no second request.
+ const ownRun=studio.runs.runs.find(r=>runActive(r)&&room.messages.find(m=>m.id===r.message)?.topicTask===task.id);
+ const busyId=ownRun?.agent??task.agentRun?.agent,agentBusy=busyId?team.find(a=>a.id===busyId)?.name??'Ein Agent':undefined;
  const step=taskNextStep({kind:contract.kind,status:task.status,own,assigned:!!task.assignee,person,cancelled:contract.cancelled,blocked:contract.blocked,
   ready:task.completion.ready,requiresReview:contract.kind==='code'||contract.requiresReview,activeJob:busy||detail.activeJobs[0]?.action,activeBehind:detail.activeJobs[0]?.behind,
   result:result?{shared:result.shared,state:result.state,integrated:result.integrated,stale,mine:result.owner===me.id,automatic:result.workflow==='pull-request',dropped:review?.dropped}:null,
@@ -39,8 +44,7 @@ export function TaskScreen({studio}:{studio:Studio}){
   failure:busy?null:detail.lastFailure?{action:detail.lastFailure.action,text:detail.lastFailure.text,detail:detail.lastFailure.detail,mine:detail.lastFailure.owner===me.id,interrupted:detail.lastFailure.interrupted}
    :review?.mergeWait?{action:'integrate',text:'Die Änderung konnte nicht übernommen werden.',detail:review.mergeWait.reason,mine:result?.owner===me.id||access.admin}:null,
   awaitingLive:!!task.awaitingLive,liveHow:meta.liveHow,canDevelop:access.develop,canReview:access.review,isAdmin:access.loaded?access.admin:undefined,
-  selfApprove:access.selfApprove,reviewers:access.loaded?access.reviewers:undefined});
- const coder=activeAgents(room.agents).find(a=>jobOf(a).code);
+  selfApprove:access.selfApprove,reviewers:access.loaded?access.reviewers:undefined,agentBusy});
 
  async function run<T>(label:string,fn:()=>Promise<T>):Promise<T|undefined>{
   setBusy(label);setError('');
@@ -93,18 +97,24 @@ export function TaskScreen({studio}:{studio:Studio}){
  async function chooseOnline(value:'show'|'manual'){
   await run('live',()=>api('/api/team',{action:'live',project:room!.project.id,revision:meta.revision,live:value}));act('integrate');
  }
- // Code tasks need the project's code connected first; until then that is the one next step.
- const unconnected=contract.kind==='code'&&!server&&!myCopy&&!result&&task.status!=='done';
+ // Code tasks: before the team can change code for me, the server names the one setup step (code, working place,
+ // my ChatGPT for coding). Until then that is the next step; afterwards "<Name> beauftragen".
+ const asks=step.action==='claim'||step.action==='start'||step.action==='edit';
+ // Only where this person would hand out the work now; viewers and someone else's task keep their own next step.
+ const setup=asks&&contract.kind==='code'&&!result&&task.status!=='done'&&!agentBusy?detail.coding?.setup??null:null;
+ const unconnected=setup==='code'||setup==='workplace';
  // The step text in the words of the company: the team changes code, people look and approve.
- const label=unconnected?(meta.repository?'Projektinfo':'GitHub einrichten'):step.action==='claim'||step.action==='start'||step.action==='edit'?(coder?coder.name+' beauftragen':'Übernehmen')
+ const label=unconnected?(setup==='workplace'?'Projektinfo':'GitHub einrichten'):setup==='signin'&&asks?'':asks?(coder?coder.name+' beauftragen':'Übernehmen')
   :step.action==='submit'||step.action==='resubmit'?'Ansehen':step.action==='look'?'Ansehen':step.label;
-const text=unconnected?(meta.repository?'Der Arbeitsplatz des Teams wird noch eingerichtet.':`Damit ${coder?.name??'die Entwicklung'} Code ändern kann, braucht das Projekt zuerst seinen Code. Das ist einmal pro Projekt.`)
-  :step.action==='claim'||step.action==='start'||step.action==='edit'
-  ?(contract.kind==='code'?(coder?`${coder.name} kann das machen. Oder schreib im Gespräch, wer es machen soll.`:'Noch macht niemand den Code. Stell jemanden für die Entwicklung ein oder frag Herrn Grau.')
-   :'Schreib im Gespräch, wer sich darum kümmert, oder kümmere dich selbst.')
+ const intended=named?named.name+' ist dafür vorgesehen. ':'';
+ const text=unconnected?intended+(setup==='workplace'?'Der Arbeitsplatz des Teams wird noch eingerichtet.':`Damit ${coder?.name??'die Entwicklung'} Code ändern kann, braucht das Projekt zuerst seinen Code. Das ist einmal pro Projekt.`)
+  :setup==='signin'&&asks?intended+`Noch ein Schritt, dann kannst du ${coder?.name??'die Entwicklung'} beauftragen.`
+  :asks
+  ?(contract.kind==='code'?(coder?(named===coder?intended:`${coder.name} kann das machen. `)+'Oder schreib im Gespräch, wer es machen soll.':'Noch macht niemand den Code. Stell jemanden für die Entwicklung ein oder frag Herrn Grau.')
+   :intended+'Schreib im Gespräch, wer sich darum kümmert, oder kümmere dich selbst.')
   :step.action==='submit'||step.action==='resubmit'?'Es gibt eine Änderung. Schau sie an und gib sie frei.':step.text;
  return <section className="ui-screen task">
-  <Bar onBack={close} title={task.title} sub={<><span className={'ui-dot '+state.tone}/>{state.label} · {agentOnTask(studio,task.id)??(task.assignee?person:'noch niemand')}</>}
+  <Bar onBack={close} title={task.title} sub={<><span className={'ui-dot '+state.tone}/>{state.label} · {agentBusy??(task.assignee?person:named?named.name+' (vorgesehen)':'noch niemand')}</>}
    end={<div className="ui-bar-menu">
     <button className="ui-icon" aria-label="Mehr" aria-expanded={menu} onClick={()=>setMenu(m=>!m)}><More/></button>
     {menu&&<div className="ui-popover" onMouseLeave={()=>setMenu(false)}>
@@ -127,7 +137,7 @@ const text=unconnected?(meta.repository?'Der Arbeitsplatz des Teams wird noch ei
      <button role="radio" aria-checked={false} onClick={()=>void chooseOnline('manual')}><b>Wir stellen es selbst online</b><small>Nach dem Übernehmen macht es jemand aus dem Team und tippt „Ist jetzt online“.</small></button>
     </div>
    :!busy&&(unconnected||step.action)&&label&&<button className="ui-btn primary" onClick={()=>unconnected?go({info:true,task:''}):act(step.action!)}>{label}</button>}
-   {contract.kind==='code'&&!!server&&!result&&task.status!=='done'&&<CodeSignIn studio={studio} compact who={coder?.name}/>}
+   {setup==='signin'&&<CodeSignIn studio={studio} compact who={coder?.name}/>}
    <ErrorLine text={error}/>
   </div>
   <Chat studio={studio} place={{kind:'task',task:task.id,thread:detail.thread,onChanged:()=>void load()}} key={task.id}/>
@@ -136,7 +146,7 @@ const text=unconnected?(meta.repository?'Der Arbeitsplatz des Teams wird noch ei
    approve={{label:access.selfApprove?'Freigeben':'Zur Freigabe geben',hint:access.selfApprove?'Danach übernimmst du sie mit einem Tipp.':'Jemand anderes im Team schaut sie an und gibt sie frei'+(access.reviewers?' ('+access.reviewers+').':'.'),run:approveOwn}}/>}
   {change==='review'&&review&&<ChangeView studio={studio} title={'Änderung von '+review.ownerName} task={task.id} onClose={()=>setChange(null)}
    load={async()=>{const d=await api<{diff:string;preview:string|null}>('/api/collaboration/task-diff?task='+q(task.id)+'&review='+q(review.id));return d.preview?{diff:d.diff,preview:d.preview}:d.diff;}}
-   approve={{label:'Freigeben',hint:'Danach wird sie übernommen.',run:async()=>{await run('vote',()=>api('/api/development/reviews',{id:newId(),job:review.id,commit:review.commit,decision:'approved',body:'Freigegeben.'}));setChange(null);}}}
+   approve={{label:'Freigeben',hint:'Danach übernimmt '+(review.ownerName||'die Person, die sie gebaut hat')+' sie.',run:async()=>{await run('vote',()=>api('/api/development/reviews',{id:newId(),job:review.id,commit:review.commit,decision:'approved',body:'Freigegeben.'}));setChange(null);}}}
    reject={async note=>{await run('vote',()=>api('/api/development/reviews',{id:newId(),job:review.id,commit:review.commit,decision:'changes',body:note}));setChange(null);}}/>}
   {editing&&<EditTask studio={studio} detail={detail} onClose={()=>setEditing(false)} onSaved={()=>void load()}/>}
   {resultForm&&<ResultForm studio={studio} detail={detail} mine={own} onClose={()=>setResultForm(false)} onSaved={()=>void load()}/>}
