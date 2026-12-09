@@ -80,3 +80,35 @@ test('the existing server worker keeps its status once by migration; other devic
  try{assert.equal(isServerWorker(app.db,'later'),false);assert.equal(metadata(app.db,'executor:v1:server-workers-migrated').granted,1);}
  finally{app.db.close();}
 });
+
+test('a live preview forwards only to the fixed live port range, never to other services of the server',async t=>{
+ const f=await fixture(t,{liveHost:'127.0.0.1',liveSource:'127.0.0.1'});
+ const owner=await f.register('owner','owner');
+ const worker=(await f.request('/api/development',{action:'device',name:'VPS'},owner)).data;grantServerWorker(f.app.db,worker.id);
+ const project=(await f.request('/api/room',{action:'create',id:randomUUID(),title:'Live',description:''},owner)).data.project;
+ await f.request('/api/runner/capabilities',capabilities('server',[project]),null,worker.token);
+ await f.request('/api/runner/poll',{},null,worker.token);
+ const prepared=(await f.request('/api/development',{action:'job',device:worker.id,project,operation:'prepare'},owner)).data;
+ let job=(await f.request('/api/runner/poll',{},null,worker.token)).data.job;
+ await f.request('/api/runner/report',{id:job.id,lease:job.lease,ok:true,result:{path:'x',branch:'studio/x',commit:'a'.repeat(40)}},null,worker.token);
+ const preview=async port=>{
+  await f.request('/api/development',{action:'job',device:worker.id,project,operation:'preview',worktree:prepared.id},owner);
+  job=(await f.request('/api/runner/poll',{},null,worker.token)).data.job;
+  const r=await f.request('/api/runner/report',{id:job.id,lease:job.lease,ok:true,result:{live:{port,expires:Date.now()+600000}}},null,worker.token);
+  if(r.status!==200)await f.request('/api/runner/report',{id:job.id,lease:job.lease,ok:false,result:{error:'abgewiesen'}},null,worker.token);
+  return r;
+ };
+ // The attack: a reported port of another service on the server (Studio itself, a database, an internal web service).
+ for(const port of [4310,5432,8787,2999,4000]){const r=await preview(port);assert.equal(r.status,400,String(port));assert.match(r.data.error,/3000 bis 3999/);}
+ assert.equal(f.app.db.prepare("SELECT COUNT(*) AS n FROM workspace_meta WHERE key LIKE 'preview:v1:live:%'").get().n,0);
+ assert.equal((await preview(3456)).status,200,'the live range stays usable');
+ // A stored entry outside the range (from before this rule) forwards nothing.
+ const id='x'.repeat(43);storeMetadata(f.app.db,'preview:v1:live:'+id,{port:8787,job:job.id,device:worker.id,expires:Date.now()+600000});
+ await new Promise(r=>f.app.previewServer.listen(0,'127.0.0.1',r));
+ const entry=await fetch('http://127.0.0.1:'+f.app.previewServer.address().port+'/'+id+'/',{redirect:'manual'});
+ assert.equal(entry.status,404);
+ // A project plan with such a port is refused before anything runs.
+ const {validateProjectPlan}=await import('./project-plan.mjs');
+ assert.throws(()=>validateProjectPlan({version:1,check:['npm','test'],preview:{serve:{argv:['npm','start'],port:8787}}}),/3000 bis 3999/);
+ assert.equal(validateProjectPlan({version:1,check:['npm','test'],preview:{serve:{argv:['npm','start'],port:3000}}}).preview.serve.port,3000);
+});

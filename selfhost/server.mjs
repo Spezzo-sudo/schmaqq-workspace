@@ -37,7 +37,7 @@ import {createGithubApp,createGithubAppRoutes} from './github-app.mjs';
 import {taskContract,completion,teamEvent,storeMetadata,metadata,jobEventLabels} from './team-model.mjs';
 import { openStore,digest,token,transaction } from './store.mjs';
 import {resolveDevice,placementView,setPlacement,placementModes,executors,deviceHost,migrateServerWorkers,serverWorkerKey} from './placement.mjs';
-import {validateProjectPlan} from './project-plan.mjs';
+import {validateProjectPlan,livePort,livePortText,LIVE_PORT_MIN,LIVE_PORT_MAX} from './project-plan.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const dataDir=path.resolve(process.env.STUDIO_DATA_DIR??path.join(root,'.studio'));
@@ -206,7 +206,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
    if(route==='/api/team/project-connect'){
     const member=user(req);if(method!=='POST')throw fail(405,'Methode nicht erlaubt.');
     const command=z.array(z.string().min(1).max(4096)).min(1).max(30);
-    const value=parse(z.object({project:id,device:id,mode:z.enum(['plan','apply']).optional(),expectedPlan:z.string().regex(/^[a-f0-9]{64}$/).optional(),configuration:z.unknown().optional(),check:command.optional(),automatic:z.boolean().optional(),publish:z.boolean(),allowCodex:z.boolean(),workflow:z.enum(['direct','pull-request']),preview:z.object({build:command,directory:z.string().min(1).max(240)}).optional(),serve:z.object({argv:command,port:z.number().int().min(1024).max(65535)}).optional()}),await readJSON(req));
+    const value=parse(z.object({project:id,device:id,mode:z.enum(['plan','apply']).optional(),expectedPlan:z.string().regex(/^[a-f0-9]{64}$/).optional(),configuration:z.unknown().optional(),check:command.optional(),automatic:z.boolean().optional(),publish:z.boolean(),allowCodex:z.boolean(),workflow:z.enum(['direct','pull-request']),preview:z.object({build:command,directory:z.string().min(1).max(240)}).optional(),serve:z.object({argv:command,port:z.number().int().min(LIVE_PORT_MIN).max(LIVE_PORT_MAX)}).optional()}),await readJSON(req));
     if(value.configuration!==undefined){try{value.configuration=validateProjectPlan(value.configuration);}catch(e){throw fail(400,e.message);}}
     if(value.mode==='apply'&&!value.expectedPlan)throw fail(400,'Zuerst Projekt prüfen und den Einrichtungsplan bestätigen.');
     if(value.configuration&&!value.mode)throw fail(400,'Projektkonfiguration zuerst als Plan prüfen.');
@@ -343,7 +343,9 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
       // Live previews exist only on the server worker next to Studio; the app is reached on the fixed live address.
       if(deviceHost(db,d.id)?.kind!=='server')throw fail(403,'Live-Vorschau nur vom Server-Worker.');
       const port=Number(result.live.port),expires=Math.min(Number(result.live.expires)||0,now()+3600000);
-      if(!Number.isInteger(port)||port<1024||port>65535||expires<=now())throw fail(400,'Ungültige Live-Vorschau.');
+      // Only the fixed live range: the proxy must never become a way into other services on this machine.
+      if(!livePort(port))throw fail(400,'Live-Vorschau nur mit '+livePortText+'.');
+      if(expires<=now())throw fail(400,'Ungültige Live-Vorschau.');
       const previewId=token();
       transaction(db,()=>{
        // One live preview per worker: older links stop working together with the old app.
@@ -563,7 +565,9 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
  };
  const server=http.createServer(handleRequest);
  server.once('close',()=>ledgerDb?.close());
- const liveMeta=id=>{if(!/^[\w-]{40,60}$/.test(id??''))return null;const m=metadata(db,'preview:v1:live:'+id);return m&&m.expires>now()?m:null;};
+ const liveMeta=id=>{if(!/^[\w-]{40,60}$/.test(id??''))return null;const m=metadata(db,'preview:v1:live:'+id);
+  // Checked again on every request: entries from before the fixed range, or from a device that lost its server status, forward nothing.
+  return m&&m.expires>now()&&livePort(m.port)&&deviceHost(db,m.device)?.kind==='server'?m:null;};
  const previewSecure=new URL(previewOrigin).protocol==='https:';
  const previewServer=http.createServer((req,res)=>{
   // A different origin prevents project JavaScript from reading Studio sessions.
