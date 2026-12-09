@@ -88,19 +88,27 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
   - Agent arbeitet: „Otto arbeitet daran.“ (Stopp an der Kette). Ist Otto schon beauftragt (sein Auftrag wartet oder läuft),
     steht „Otto ist beauftragt und meldet sich im Gespräch.“ und kein zweites „Otto beauftragen“. Mit der Übergabe steht die Aufgabe auf „In Arbeit“.
   - Hat Herr Grau jemanden vorgesehen, sagt der Kasten es: „Otto ist dafür vorgesehen.“ Ein Entwickler startet erst, wenn er
-    wirklich Code ändern kann; bis dahin steht hier der eine Einrichtungsschritt (siehe unten), danach „Otto beauftragen“.
+    wirklich Code ändern kann; bis dahin steht hier die Checkliste „Bereit zum Bauen“ (siehe unten), danach „Otto beauftragen“.
     Studio startet ihn danach nicht von selbst.
   - Änderung liegt vor: „Ansehen“ öffnet die Änderung (Dateien, Unterschiede, Vorschau falls eingerichtet), darin
     „Freigeben“ oder „Zurück an Otto“ (mit kurzer Notiz, die als Nachricht im Gespräch landet). Unter „Freigeben“ steht, wer
-    danach übernimmt: „Danach übernimmt Marco sie.“
+    danach übernimmt: „Danach übernimmt Marco sie.“ Darf die Person, die freigibt, auch übernehmen (Autor oder
+    Projektleitung), heißt der Knopf **„Freigeben und übernehmen“**: ein Tipp, beides passiert. Ist die Frage „Wo soll man
+    das Ergebnis sehen?“ noch offen, stellt Studio sie der Projektleitung vorher im selben Fenster. Klappt das Übernehmen
+    nicht, bleibt die Freigabe; der Grund steht im Kasten, dazu „Nochmal übernehmen“ (übernimmt nie doppelt).
+  - Allein im Projekt (sonst darf niemand freigeben; wer nur zuschaut, nur entwickelt oder entfernt ist, zählt nicht):
+    Du gibst deine eigene Änderung selbst frei, auch bei „Zweite Person gibt frei“. Kommt vor dem Übernehmen jemand dazu,
+    der freigeben darf, gibt diese Person frei. Der Server prüft das bei jeder Freigabe und beim Übernehmen.
   - Freigegeben: „Übernehmen“ (bringt die Änderung in den gemeinsamen Code). Beim ersten Mal im Projekt fragt Studio
     vorher **„Wo soll man das Ergebnis sehen?“**: ○ **Bei uns ansehen** (Studio baut nach jedem Übernehmen den
     aktuellen Stand unter einer festen Adresse) · ○ **Wir stellen es selbst online**. Danach nicht mehr; ändern geht in der Projektinfo.
     Bei „Wir stellen es selbst online“ nach dem Übernehmen: „Ist jetzt online“. (Eigener Hoster wie Hostinger: später.)
-  - Code des Projekts noch nicht da: „GitHub einrichten“ (führt zur Projektinfo).
-  - Das erste Mal, dass das Team für dich Code ändern soll: „Damit Otto für dich programmieren kann, verbinde einmal
-    dein ChatGPT. Gilt danach für alle Agenten.“ Knopf „Mit ChatGPT verbinden“, direkt im Kasten. Darüber: „Noch ein Schritt,
-    dann kannst du Otto beauftragen.“ Ob dieser Schritt nötig ist, prüft der Server (Code, Arbeitsplatz, deine Anmeldung).
+  - **Bereit zum Bauen** (Code-Aufgabe, solange noch etwas fehlt; nur für dich, wenn du entwickeln darfst und die Aufgabe
+    offen oder deine ist): „Bereit zum Bauen? Danach kannst du Otto beauftragen.“ Darunter drei kurze Zeilen mit ✓ oder ○:
+    Code des Projekts verbunden (GitHub) · Arbeitsplatz bereit · ChatGPT fürs Programmieren verbunden. Genau ein Knopf,
+    für den ersten offenen Punkt: „GitHub einrichten“ bzw. „Projektinfo“ (führt zur Projektinfo) oder „Mit ChatGPT
+    verbinden“ direkt im Kasten. Arbeitet der Arbeitsplatz auf deinem eigenen PC, ist ChatGPT dort nicht nötig und zählt
+    als ✓. Alles ✓: „Otto beauftragen“. Was fehlt, prüft der Server.
   - Sonstige Aufgabe: „Erledigt“.
 - Darunter **das Gespräch** inklusive Agent ↔ Agent, Kette mit Zähler, Stopp, Weitermachen.
   Antwortet ein Kollege auf eine Aufgabe, die ihm ein Agent gegeben hat, ist seine Antwort das Ergebnis der Aufgabe; sie steht dann auf „Zum Freigeben“ bzw. „Fertig – bitte abschliessen“. Im Projektchat steht dazu nur eine kurze Zeile.
@@ -131,6 +139,7 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
 - **Bereich** (nur bei mehreren Projekten auf demselben Repository): Pfade + „Gleiches Repository wie …“.
 - **Wissen**: Projektdokumente, die Agenten lesen (Liste, + Dokument).
 - **Wer darf was**: Nur die Freigaberegel „Zweite Person gibt frei“ oder „Projektleitung darf allein freigeben“.
+  Allein im Projekt dazu eine leise Zeile: „Du bist allein im Projekt: du gibst selbst frei, bis jemand dazukommt.“
 - ⋯ : Projekt umbenennen, Archivieren.
 
 ### Agent einstellen (Team erweitern)

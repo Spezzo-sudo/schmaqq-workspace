@@ -107,11 +107,14 @@ function ChatSignIn({studio}:{studio:Studio}){
 }
 
 /** Once per person, for all agents: lets the team change code on the server with your ChatGPT. */
-export function CodeSignIn({studio,compact=false,who}:{studio:Studio;compact?:boolean;who?:string}){
+/** `bare`: only the connect step, for a checklist that already says what it is for; `onConnected` once it is connected. */
+export function CodeSignIn({studio,compact=false,bare=false,who,onConnected}:{studio:Studio;compact?:boolean;bare?:boolean;who?:string;onConnected?:()=>void}){
  const [state,setState]=useState<SignIn|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[copied,setCopied]=useState(false);
  const load=useCallback(async()=>{try{setState(await api<SignIn>('/api/codex-account'));setError('');}catch(e){setError((e as Error).message);}},[]);
  useEffect(()=>{let alive=true;api<SignIn>('/api/codex-account').then(s=>{if(alive)setState(s);}).catch(e=>{if(alive)setError((e as Error).message);});return()=>{alive=false;};},[]);
  useEffect(()=>{if(!state?.pending)return;const t=setInterval(()=>void load(),3000);return()=>clearInterval(t);},[state?.pending,load]);
+ const connected=!!state?.connected;
+ useEffect(()=>{if(connected)onConnected?.();},[connected]);// eslint-disable-line react-hooks/exhaustive-deps
  async function act(action:'connect'|'check'|'disconnect'){
   if(action==='disconnect'&&!confirm('ChatGPT fürs Programmieren trennen? Das Team kann dann für dich keinen Code mehr ändern, bis du neu verbindest.'))return;
   setBusy(true);setError('');try{await api('/api/codex-account',{action});await load();await studio.reload();}catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -120,7 +123,7 @@ export function CodeSignIn({studio,compact=false,who}:{studio:Studio;compact?:bo
  const login=state?.pending?.login;
  const body=<>
   {!compact&&<p className="ui-muted">Einmal verbinden, dann kann jeder Agent in der Entwicklung für dich Code ändern. Gilt für alle Agenten und Projekte. Nur du nutzt diese Anmeldung.</p>}
-  {compact&&<p className="ui-muted">Damit {who??'das Team'} für dich programmieren kann, verbinde einmal dein ChatGPT. Gilt danach für alle Agenten.</p>}
+  {compact&&!bare&&<p className="ui-muted">Damit {who??'das Team'} für dich programmieren kann, verbinde einmal dein ChatGPT. Gilt danach für alle Agenten.</p>}
   {state&&!state.places.length&&<p className="ui-muted">Geht, sobald ein Projekt seinen Code hat.</p>}
   {state&&state.places.length>0&&!state.pending&&(state.connected
    ?<><p className="ui-fact"><span className="ui-dot ok"/>Verbunden.</p><div className="ui-actions left"><button className="ui-btn" disabled={busy} onClick={()=>void act('check')}>Prüfen</button><button className="ui-btn" disabled={busy} onClick={()=>void act('disconnect')}>Trennen</button></div></>
@@ -132,7 +135,7 @@ export function CodeSignIn({studio,compact=false,who}:{studio:Studio;compact?:bo
   </ol>:<p className="ui-muted" role="status">{state.pending.mode==='logout'?'Wird getrennt …':'Wird vorbereitet …'}</p>)}
   {state?.error&&!state.pending&&<ErrorLine text={state.error}/>}<ErrorLine text={error}/>
  </>;
- return compact?<div className="ui-signin">{body}</div>:<Section title="ChatGPT fürs Programmieren">{body}</Section>;
+ return compact?<div className={bare?'ui-signin bare':'ui-signin'}>{body}</div>:<Section title="ChatGPT fürs Programmieren">{body}</Section>;
 }
 
 export type Invite={id:string;email:string;expires:number;projects:string[];projectCount:number};

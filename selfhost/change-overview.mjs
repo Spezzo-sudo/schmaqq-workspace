@@ -5,7 +5,8 @@ const commit=value=>typeof value==='string'&&/^[a-f0-9]{40,64}$/.test(value)?val
 // Read model only. No prompts, file paths, preview capabilities or command output
 // belong in the shared board. A heartbeat is not a current filesystem snapshot.
 export function changeOverview(db,workspaces){
- const query=db.prepare(`SELECT id,action,status,created,result FROM jobs
+ // owner and project only for counting approvals (reviewState); they are not part of what this returns.
+ const query=db.prepare(`SELECT id,owner,project,action,status,created,result FROM jobs
   WHERE json_extract(payload,'$.worktree')=? AND owner=? AND device=? AND project=?
   AND action IN ('status','check','preview','review','submit','save-file','create-file','codex','update')
   ORDER BY created DESC,rowid DESC LIMIT 100`);

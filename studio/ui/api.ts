@@ -50,16 +50,18 @@ export type CodeUsage={runs:number;reported:number;input:number;cached:number;ou
 export type TaskDetail={task:TeamTask;usage?:CodeUsage|null;thread:Message[];reviews:{id:string;owner:string;ownerName:string;created:number;commit:string;state:string;dropped?:string[];mergeWait?:{reason:string}|null}[];
  activeJobs:{id:string;action:string;status:string;ownerName:string;behind?:string}[];lastFailure:{id:string;action:string;owner:string;ownerName:string;text:string;detail:string;interrupted:boolean}|null;
  workspaces:{id:string;owner:string;changed?:boolean;behind?:number}[];
- /** Code tasks: the setup step before an agent can change code for me (server-checked), null when ready. */
- coding?:{setup:'code'|'workplace'|'signin'|null}|null};
+ /** Code tasks, checklist "Bereit zum Bauen" (server-checked): each item for me, and the first open one (null when ready). */
+ coding?:{setup:'code'|'workplace'|'signin'|null;code?:boolean;workplace?:boolean;signin?:boolean}|null};
 export type Role='admin'|'developer'|'reviewer'|'viewer';
-export type Roles={teamWorkshop?:boolean;review:'second'|'admin-alone';mine:Role[];members:{id:string;name:string;owner:boolean;roles:Role[]}[]};
-export type Access={loaded:boolean;admin:boolean;develop:boolean;review:boolean;selfApprove:boolean;reviewers:string};
+/** selfApprove: I may approve my own change now (server rule); alone: nobody else in the project may approve. */
+export type Roles={teamWorkshop?:boolean;review:'second'|'admin-alone';mine:Role[];selfApprove?:boolean;alone?:boolean;members:{id:string;name:string;owner:boolean;roles:Role[]}[]};
+export type Access={loaded:boolean;admin:boolean;develop:boolean;review:boolean;selfApprove:boolean;alone:boolean;reviewers:string};
 export function accessOf(roles:Roles|null,me:string):Access{
- if(!roles)return {loaded:false,admin:false,develop:true,review:true,selfApprove:false,reviewers:''};
+ if(!roles)return {loaded:false,admin:false,develop:true,review:true,selfApprove:false,alone:false,reviewers:''};
  const has=(r:Role)=>roles.mine.includes(r),admin=has('admin');
  const reviewers=roles.members.filter(m=>m.id!==me&&(m.roles.includes('admin')||m.roles.includes('reviewer'))).map(m=>m.name).join(', ');
- return {loaded:true,admin,develop:admin||has('developer'),review:admin||has('reviewer'),selfApprove:admin&&roles.review==='admin-alone',reviewers};
+ const selfApprove=roles.selfApprove??(admin&&roles.review==='admin-alone');
+ return {loaded:true,admin,develop:admin||has('developer'),review:admin||has('reviewer'),selfApprove,alone:selfApprove&&roles.alone===true,reviewers};
 }
 
 export async function api<T>(path:string,body?:unknown):Promise<T>{

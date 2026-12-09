@@ -10,6 +10,7 @@ import {hiddenPractice} from './practice.mjs';
  * - Permissions: view (read), talk (write and ask agents), develop (tasks, files, jobs, submit), review ("Passt"/"Ändern"),
  *   admin (roles, review rule, project settings, take over changes).
  * - review:'admin-alone' lets an admin approve their own change. Default for new projects: 'second'.
+ * - Alone in the project (nobody else may approve): the author or project lead approves their own change under either rule.
  */
 export const roleNames=Object.freeze(['admin','developer','reviewer','viewer']);
 export const participantRoles=Object.freeze(['developer','reviewer']);
@@ -28,12 +29,44 @@ export function can(db,member,project,permission){return rolesOf(db,member,proje
 const messages={view:'Du bist in diesem Projekt nicht dabei.',talk:'Deine Rolle erlaubt es nicht, hier zu schreiben.',develop:'Deine Rolle erlaubt es nicht, hier etwas zu ändern.',review:'Deine Rolle erlaubt es nicht, hier etwas freizugeben.',admin:'Das darf nur die Projektleitung.'};
 export function requirePermission(db,member,project,permission){if(!can(db,member,project,permission))throw teamError(403,messages[permission]);}
 export function reviewRule(db,project){return projectRoles(db,project)?.review==='admin-alone'?'admin-alone':'second';}
-/** May this person approve their own change in this project? Only an admin, only with the rule 'admin-alone'. */
-export function selfApproval(db,memberId,project){
- if(reviewRule(db,project)!=='admin-alone')return false;
- const member=db.prepare('SELECT id,role FROM members WHERE id=?').get(memberId);
- return can(db,member,project,'admin');
+/** Active people in the project, other than memberId, who may approve (project lead or reviewer). Viewers, developer-only
+ * members and removed accounts do not count. */
+export function otherApprovers(db,memberId,project){
+ return db.prepare('SELECT id,role,name FROM members').all().filter(p=>p.id!==memberId&&can(db,p,project,'review'));
 }
+const repoKey=url=>typeof url==='string'&&url.trim()?url.trim().toLowerCase().replace(/\.git$/,'').replace(/\/+$/,''):null;
+const repositoryOf=(db,project)=>{const row=db.prepare('SELECT value FROM workspace_meta WHERE key=?').get('room:v1:project:'+project);try{return row?JSON.parse(row.value):null;}catch{return null;}};
+/** Other active projects that bring code into the same repository: their approvers guard the same main code. */
+function neighbours(db,project){
+ const key=repoKey(repositoryOf(db,project)?.repository);
+ if(!key)return [];
+ return db.prepare("SELECT key,value FROM workspace_meta WHERE key LIKE 'room:v1:project:%'").all()
+  .map(r=>{try{return {id:r.key.slice('room:v1:project:'.length),meta:JSON.parse(r.value)};}catch{return null;}})
+  .filter(p=>p&&p.id!==project&&!p.meta?.archived&&repoKey(p.meta?.repository)===key).map(p=>p.id);
+}
+/**
+ * Nobody else may approve: the person is "alone" (evaluated at the moment of asking). Not alone if a neighbour project
+ * on the same repository has someone else who may approve there (09.12.2026): otherwise a fresh project of one's own
+ * would be a way around the second person.
+ */
+export function aloneInProject(db,memberId,project){
+ if(otherApprovers(db,memberId,project).length)return false;
+ return neighbours(db,project).every(other=>otherApprovers(db,memberId,other).length===0);
+}
+/**
+ * May this person approve their own change in this project, at this moment?
+ * - the project lead with the rule 'admin-alone', or
+ * - the author or project lead when nobody else in the project may approve ("allein im Projekt"), whatever the rule.
+ * Checked again at take-over: once a second approver joins, an own approval no longer counts.
+ */
+export function selfApproval(db,memberId,project){
+ if(!memberId||!project)return false;
+ const member=db.prepare('SELECT id,role FROM members WHERE id=?').get(memberId);
+ if(!member||!can(db,member,project,'develop'))return false;
+ if(reviewRule(db,project)==='admin-alone'&&can(db,member,project,'admin'))return true;
+ return aloneInProject(db,memberId,project);
+}
+
 /** Capture access to projects created before membership was explicitly selected. */
 export function preserveProjectRoles(db,{seedProjects=false}={}){
  const migrated='room:v1:project-memberships-ready';
