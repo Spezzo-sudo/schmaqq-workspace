@@ -138,7 +138,9 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
    }
    const {source,result}=integrationSource(m,job.project,job.id);
    if(result.workflow==='pull-request'){
-    await githubWorkflow.perform('merge',source.id,m);
+    const merged=await githubWorkflow.perform('merge',source.id,m);
+    // Only a merge GitHub confirms is done; without a pull request (or an unconfirmed merge) nothing was taken over.
+    if(merged?.state!=='merged')throw fail(409,merged?.state==='missing'?'Auf GitHub liegt diese Änderung noch nicht zum Zusammenführen bereit. Bitte in der Aufgabe erneut übernehmen.':'GitHub hat die Zusammenführung noch nicht bestätigt. Bitte gleich nochmal übernehmen.');
     db.prepare('DELETE FROM workspace_meta WHERE key=?').run('team:v1:merge-wait:'+source.id);
     return {state:'done'};
    }
@@ -523,6 +525,8 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
       if(value.task){const task=db.prepare('SELECT * FROM tasks WHERE id=? AND project=?').get(value.task,value.project);if(!task||task.status==='done')throw fail(409,'Eine offene Aufgabe dieses Projekts wählen.');if(task.assignee&&task.assignee!==m.id)throw fail(409,'Diese Aufgabe ist der anderen Person zugeordnet.');}
      }
      db.prepare('INSERT INTO jobs(id,owner,device,project,action,payload,status,created) VALUES(?,?,?,?,?,?,?,?)').run(jid,m.id,value.device,value.project,value.operation,JSON.stringify(payload),'queued',now());
+     // "Nochmal übernehmen": the earlier failure no longer applies once the take-over is queued again.
+     if(value.operation==='integrate'&&payload.reviewJob)db.prepare('DELETE FROM workspace_meta WHERE key=?').run('team:v1:merge-wait:'+payload.reviewJob);
      if(value.operation==='prepare'){
       db.prepare('INSERT INTO workspaces(job,title,scope,task) VALUES(?,?,?,?)').run(jid,value.title??(value.issue?'Issue #'+value.issue:'Arbeitskopie'),value.scope??'',value.task??null);
       if(value.task)db.prepare("UPDATE tasks SET assignee=?,status=CASE WHEN status='todo' THEN 'doing' ELSE status END WHERE id=?").run(m.id,value.task);

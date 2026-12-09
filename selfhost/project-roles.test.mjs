@@ -97,6 +97,18 @@ test('alone in the project: the author approves alone until a second approver jo
  // A removed account does not count either.
  app.db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('member:v1:removed:'+Lena.id,'true');
  assert.equal((await roles(Markus)).alone,true);
+ // A second project of his own on the same repository is no way around a second person (09.12.2026).
+ const meta=key=>JSON.parse(app.db.prepare('SELECT value FROM workspace_meta WHERE key=?').get(key).value);
+ const setRepo=(p,repo)=>app.db.prepare('UPDATE workspace_meta SET value=? WHERE key=?').run(JSON.stringify({...meta('room:v1:project:'+p),repository:repo}),'room:v1:project:'+p);
+ const shared=(await request('/api/room',{action:'create',id:randomUUID(),title:'Geteilt',description:''},Markus.cookie)).body.project;
+ const mine2=(await request('/api/room',{action:'create',id:randomUUID(),title:'Eigenes',description:''},Markus.cookie)).body.project;
+ assert.equal((await request('/api/project-roles',{action:'roles',project:shared,member:Otto.id,roles:['reviewer']},Markus.cookie)).status,200);
+ const alone2=async()=>(await request('/api/project-roles?project='+mine2,null,Markus.cookie)).body.alone;
+ assert.equal(await alone2(),true,'a project without code: alone');
+ setRepo(shared,'https://github.com/acme/site');setRepo(mine2,'https://github.com/ACME/site.git');
+ assert.equal(await alone2(),false,'Otto approves in a neighbour project on the same repository');
+ setRepo(shared,'https://github.com/acme/other');
+ assert.equal(await alone2(),true,'another repository does not count');
 });
 
 test('existing project roles are preserved exactly once and never granted to later accounts',t=>{

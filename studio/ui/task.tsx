@@ -150,7 +150,8 @@ export function TaskScreen({studio}:{studio:Studio}){
    <span className="ui-label">Jetzt</span>
    <p>{busy?busyText(busy):text}</p>
    {ready&&!busy&&<ul className="ui-ready" aria-label="Bereit zum Bauen">{ready.map(i=><li key={i.label} className={i.done?'done':''}><span aria-hidden="true">{i.done?'✓':'○'}</span>{i.label}<span className="ui-sr">{i.done?' – erledigt':' – offen'}</span></li>)}</ul>}
-   {askOnline?<OnlineChoice value={null} onChange={v=>void chooseOnline(v)}/>
+   {askOnline&&!access.admin?<p className="ui-muted">Vorher legt die Projektleitung einmal fest, wo man das Ergebnis sieht. Sag ihr Bescheid.</p>
+   :askOnline?<OnlineChoice value={null} onChange={v=>void chooseOnline(v)}/>
    :!busy&&(unconnected||step.action)&&label&&<button className="ui-btn primary" onClick={()=>unconnected?go({info:true,task:''}):act(step.action!)}>{label}</button>}
    {setup==='signin'&&!busy&&<CodeSignIn studio={studio} compact bare who={coder?.name} onConnected={()=>void load()}/>}
    <ErrorLine text={error}/>
