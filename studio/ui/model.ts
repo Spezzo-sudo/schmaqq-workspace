@@ -47,6 +47,8 @@ const steps:Record<string,string>={'project.read_context':'liest den Projektstan
  'agent.ask':'gibt Arbeit weiter','code.change':'ändert den Code','web.read':'liest eine Webseite','change.read':'prüft die Änderung','team.hire':'schlägt jemanden vor'};
 const failures:Record<string,string>={timeout:'Das hat zu lange gedauert.','provider-unavailable':'Der KI-Zugang war nicht erreichbar.',
  'model-unavailable':'Der KI-Zugang hat die Anfrage abgelehnt.','quota-exceeded':'Das Kontingent des KI-Zugangs ist aufgebraucht.','protocol-error':'Die Antwort kam unvollständig an.','not-started':'Der Auftrag ist nicht angekommen.'};
+/** An address as people read it: host and path, without https:// and cut to fit one line. */
+export function shortUrl(url:string){const plain=url.replace(/^https:\/\//,'');return plain.length>80?plain.slice(0,79)+'…':plain;}
 /** What an agent does in a step, in plain words ("ändert den Code"). */
 export const stepLabel=(tool:string|null|undefined)=>tool&&steps[tool]?steps[tool]:'denkt nach';
 export function duration(ms:number){const s=Math.max(1,Math.round(ms/1000));return s<60?s+' s':Math.floor(s/60)+' min'+(s%60?' '+(s%60)+' s':'');}
@@ -59,7 +61,10 @@ export function runLine(run:Run,name:string,now:number,online=true,connected=tru
  if(run.status==='queued')return {tone:'wait',text:!online?`${name} wartet, der KI-Zugang ist gerade nicht erreichbar`:(run.position??1)>1?`${name} wartet (Platz ${run.position})`:run.followUp?`${name} meldet sich zurück`:`${name} fängt gleich an`,stop:true,retry:false};
  // The lead's report-back after a colleague finished: one plain line instead of the step (09.12.2026).
  if(run.status==='running'&&run.followUp)return {tone:'work',text:`${name} meldet sich zurück · ${duration(now-(run.started??run.created))}`,stop:true,retry:false};
- if(run.status==='running'){const last=run.steps?.at(-1)?.tool;return {tone:'work',text:`${name} ${last&&steps[last]?steps[last]:'denkt nach'} · ${duration(now-(run.started??run.created))}`,stop:true,retry:false};}
+ if(run.status==='running'){const step=run.steps?.at(-1),last=step?.tool;
+  // A web page is named by its address, so everyone sees where the agent reads (security review, 09.12.2026).
+  const doing=last==='web.read'&&step?.url?'liest '+shortUrl(step.url):last&&steps[last]?steps[last]:'denkt nach';
+  return {tone:'work',text:`${name} ${doing} · ${duration(now-(run.started??run.created))}`,stop:true,retry:false};}
  if(run.status==='cancelling')return {tone:'work',text:`${name} hört auf …`,stop:false,retry:false};
  if(run.status==='cancelled')return {tone:'stop',text:`${name} wurde gestoppt.`,stop:false,retry:!run.followUp};
  if(run.status==='failed')return {tone:'fail',text:`${name} hat nicht geantwortet. `+(failures[run.errorCode??'']??'Dabei ist ein Fehler passiert.'),stop:false,retry:!run.followUp};

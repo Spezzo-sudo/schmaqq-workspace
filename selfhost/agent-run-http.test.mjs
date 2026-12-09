@@ -710,6 +710,11 @@ test('web research: only public https pages, every address checked, redirects to
  for(const a of ['127.0.0.1','10.1.2.3','172.20.0.1','192.168.1.1','169.254.169.254','100.64.0.1','0.0.0.0','224.0.0.1','::1','fe80::1','fd00::1','::ffff:127.0.0.1','2001:db8::1','64:ff9b::7f00:1'])assert.equal(publicAddress(a),false,a);
  for(const a of ['93.184.216.34','2606:2800:220:1:248:1893:25c8:1946'])assert.equal(publicAddress(a),true,a);
  for(const bad of ['http://example.com','https://127.0.0.1/','https://[::1]/','https://localhost/','https://user:pw@example.com/','https://example.com:8443/','https://intranet/','file:///etc/passwd'])assert.throws(()=>checkWebUrl(bad),undefined,bad);
+ const {WEB_URL_LIMITS}=await import('./web-read.mjs');
+ assert.deepEqual({...WEB_URL_LIMITS},{url:300,query:100});
+ assert.throws(()=>checkWebUrl('https://example.com/'+'p'.repeat(300),{limits:WEB_URL_LIMITS}),/zu lang/,'long path');
+ assert.throws(()=>checkWebUrl('https://example.com/?'+'q'.repeat(101),{limits:WEB_URL_LIMITS}),/nach „\?“ ist zu lang/,'long query');
+ assert.ok(checkWebUrl('https://example.com/?'+'q'.repeat(100),{limits:WEB_URL_LIMITS}));
  const lookup=table=>(host,o,cb)=>cb(null,(table[host]??[]).map(address=>({address,family:address.includes(':')?6:4})));
  await assert.rejects(readWebPage('https://evil.example/',{lookup:lookup({'evil.example':['93.184.216.34','10.0.0.1']}),request:()=>assert.fail('no request')}),/öffentliche Internet/,'one private address is enough to refuse');
  const pages={'https://a.example/':{redirect:'https://b.example/x'},'https://b.example/x':{body:'<html><title>B</title><script>steal()</script><p>Hallo &amp; Welt</p></html>',type:'text/html'}};
@@ -734,10 +739,20 @@ test('web research: only public https pages, every address checked, redirects to
  assert.equal(lj.search,false,'the lead does not');
  const local=await f.post('/api/agent-worker/tool',{run:job.run,lease:job.lease,callId:randomUUID().slice(0,16),tool:'web.read',args:{url:'https://localhost/admin'}},w);
  assert.equal(local.status,200);assert.match(local.data.result.error,/öffentliche Webseiten/,'refusal reaches the model as data');
+ // Addresses that could carry data out are refused; every address asked for is visible to the people (09.12.2026).
+ const call=url=>f.post('/api/agent-worker/tool',{run:job.run,lease:job.lease,callId:randomUUID().slice(0,16),tool:'web.read',args:{url}},w);
+ assert.equal((await call('https://example.com/?q='+'a'.repeat(400))).status,400,'more than 300 characters');
+ const longQuery=await call('https://example.com/?q='+'a'.repeat(120));
+ assert.equal(longQuery.status,200);assert.match(longQuery.data.result.error,/nach „\?“ ist zu lang/);
+ const runs=(await f.get('/api/agent-runs?project='+project,{cookie:alice.cookie})).data.runs;
+ assert.deepEqual(runs.find(r=>r.id===job.run).steps.map(s=>s.url),['https://localhost/admin','https://example.com/?q='+'a'.repeat(120)],'each read address is listed while the run works');
  const mara=(await f.post('/api/room',{action:'agent',id:randomUUID(),project,name:'Mara',role:'frontend',avatarPresetId:'mara',model:'x',permissions:perms},{cookie:alice.cookie})).data.agentId;
- await f.post('/api/agent-worker/finish',{run:job.run,lease:job.lease,status:'completed',output:'ok'},w);
+ const done=(await f.post('/api/agent-worker/finish',{run:job.run,lease:job.lease,status:'completed',output:'ok'},w)).data;
+ const answer=(await f.get('/api/room?project='+project,{cookie:alice.cookie})).data.messages.find(m=>m.id===done.message);
+ assert.equal(answer.body,'ok\n\nGelesene Webseiten:\n- https://localhost/admin\n- https://example.com/?q='+'a'.repeat(120),'whatever the model writes, the addresses stand under the answer');
  const j2=await ask(mara,'lies nach');
  assert.ok(!j2.toolPolicy.allowed.includes('web.read'));
+ assert.equal(j2.search,false,'no web search of the model either');
  assert.equal((await f.post('/api/agent-worker/tool',{run:j2.run,lease:j2.lease,callId:randomUUID().slice(0,16),tool:'web.read',args:{url:'https://example.com/'}},w)).status,403);
 });
 
