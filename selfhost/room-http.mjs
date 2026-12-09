@@ -331,6 +331,8 @@ export function createRoomRoute({db,user,readJSON,parse,now=Date.now,live=null,p
    const talking=value.action==='share'||(value.action==='message'&&!value.senderAgent&&!value.handoff);
    const permission=value.action==='read'||value.action==='chat-visibility'?'view':value.action==='repository'?'admin':talking?'talk':'develop';
    requirePermission(db,member,value.project,permission);
+   // An archived project is read-only until its admin restores it (like agent runs); marking as read stays possible.
+   if(value.action!=='read'&&roomMeta(db,value.project).archived)throw fail(409,'Das Projekt ist archiviert. Zum Weiterarbeiten zuerst wiederherstellen.');
   }
   const result=transaction(db,()=>{
    if(value.action==='create'){

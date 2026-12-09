@@ -35,7 +35,7 @@ import {createPracticeRoute,practiceOwner} from './practice.mjs';
 import {createGithubWorkflow,githubMemberTokens} from './github-workflow.mjs';
 import {createGithubApp,createGithubAppRoutes} from './github-app.mjs';
 import {taskContract,completion,teamEvent,storeMetadata,metadata,jobEventLabels} from './team-model.mjs';
-import { openStore,digest,token,transaction } from './store.mjs';
+import { openStore,digest,token,transaction,sweepExpired } from './store.mjs';
 import {resolveDevice,placementView,setPlacement,placementModes,executors,deviceHost,migrateServerWorkers,serverWorkerKey} from './placement.mjs';
 import {validateProjectPlan,livePort,livePortText,LIVE_PORT_MIN,LIVE_PORT_MAX} from './project-plan.mjs';
 
@@ -204,10 +204,12 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
  const appContentSecurityPolicy="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com";
  // HTTPS only, one year. includeSubDomains covers only hosts below the Studio host itself (not the separate preview host).
  const strictTransport='max-age=31536000; includeSubDomains';
- let lastExpiry=0;
+ let lastExpiry=0,lastSweep=0;
  const handleRequest=async(req,res)=>{
   // Stale jobs end on the server's clock, not only when the same runner asks again.
   if(now()-lastExpiry>15000){lastExpiry=now();try{expireStaleJobs(db,now());agentRunRoute.reportCodeRuns();transaction(db,()=>queueShowcases(db,{now:now()}));}catch(e){console.error('job expiry failed',e.message);}}
+  // Once a day (and right after start): expired sign-ins, assistant tokens and sign-in attempts leave the database.
+  if(now()-lastSweep>86400000){lastSweep=now();try{sweepExpired(db,now());}catch(e){console.error('cleanup failed',e.message);}}
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');
   // The app loads only its own files; forms go to Studio, and once to GitHub to create the Studio app (manifest flow).
   res.setHeader('Content-Security-Policy',appContentSecurityPolicy);
