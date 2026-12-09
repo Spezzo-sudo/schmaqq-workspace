@@ -43,6 +43,30 @@ Läuft im Server-Worker: eigener Benutzer `schmaqq-worker`, keine Rechte/Capabil
 ausser dem Worker-Laufwerk, jeder Job als eigene systemd-Einheit (2 GB Speicher, 1,5 CPU, 256 Prozesse, Zeitlimit),
 Internet nur über Allowlist-Proxy. Siehe `selfhost/deploy/worker/README.md`.
 
+## Programmierläufe mit der ChatGPT-Anmeldung einer Person (Stand 09.12.2026)
+- **Netz:** Codex-Einheiten erreichen nur `127.0.0.61:3128` mit `auth.openai.com`, `chatgpt.com`, `api.openai.com`.
+  Kein GitHub, keine npm-Registry. Normale Jobs gehen weiter über `127.0.0.60:3128` (Studio, npm, GitHub).
+- **Auftrag:** Beschreibung und Gespräch der Aufgabe stehen als markierte Daten im Auftrag (`selfhost/agent-code.mjs`).
+- **Auslöser:** `code.change` nur in einem Lauf, den eine Person direkt für diesen Agenten gestartet hat (Tiefe 0);
+  nie auf Frage eines anderen Agenten, nie als automatische Prüfung oder Rückmeldung.
+- **Anmeldeordner:** vor jedem Lauf bleibt nur `auth.json`; nichts aus einem früheren Lauf steuert den nächsten.
+- **Git:** Der Worker nutzt auf Kopien nur das vertrauenswürdige Git-Verzeichnis und startet keine Programme aus
+  Git-Einstellungen (`selfhost/git-safety.mjs`).
+- **Restrisiko Anmeldung (offen):** Codex und jeder Befehl, den Codex startet, laufen als derselbe Benutzer
+  `schmaqq-job` in derselben Einheit. `auth.json` mit Access- und Refresh-Token muss für Codex lesbar sein (auch
+  während des Laufs, weil Codex Tokens bei Bedarf erneuert und zurückschreibt), also auch für diese Befehle. Ein
+  manipulierter Auftrag könnte das Token lesen. Hinaus kommt es nur noch über die drei OpenAI-Hosts (z. B. als Inhalt
+  einer Anfrage mit einem fremden OpenAI-Schlüssel oder eines fremden ChatGPT-Kontos) oder über die geänderten
+  Dateien der Kopie, die die Person vor dem Freigeben sieht. Abhilfe braucht einen Anmelde-Vermittler: ein eigener
+  Dienst hält das Token, Codex bekommt nur kurzlebige Access-Tokens (oder Codex läuft als anderer Benutzer als seine
+  Befehle). Bis dahin: Device-Code-Anmeldung jederzeit unter „Mein Konto“ trennbar; bei Verdacht dort abmelden und in
+  ChatGPT alle Sitzungen beenden.
+- **Webrecherche:** Adressen höchstens 300 Zeichen (Teil nach „?“ höchstens 100), jede gelesene Adresse sichtbar.
+  Die Websuche des Modells (bei OpenAI) gibt es nur für Recherche-Läufe; deren Suchanfragen sieht Studio nicht und
+  begrenzt sie nicht (Restrisiko, nur für den Recherche-Job).
+- **Profile:** Schwerpunkt und Charakter sind Daten im Auftrag; Denkstufen nur aus dem Modellkatalog. Wer Profile
+  bearbeiten darf, regelt weiterhin `selfhost/room-http.mjs` (alle mit Entwicklerrolle; nicht Teil dieser Prüfung).
+
 ## Offen
 1. Projekte vor Mitgliedern ohne Rolle verbergen (Rollen für Aktionen gibt es seit PR #65).
 2. Zwei-Faktor-Anmeldung.
