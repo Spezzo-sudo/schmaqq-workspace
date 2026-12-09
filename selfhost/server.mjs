@@ -36,7 +36,7 @@ import {createGithubWorkflow,githubMemberTokens} from './github-workflow.mjs';
 import {createGithubApp,createGithubAppRoutes} from './github-app.mjs';
 import {taskContract,completion,teamEvent,storeMetadata,metadata,jobEventLabels} from './team-model.mjs';
 import { openStore,digest,token,transaction } from './store.mjs';
-import {resolveDevice,placementView,setPlacement,placementModes,executors,deviceHost} from './placement.mjs';
+import {resolveDevice,placementView,setPlacement,placementModes,executors,deviceHost,migrateServerWorkers,serverWorkerKey} from './placement.mjs';
 import {validateProjectPlan} from './project-plan.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -59,6 +59,8 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
    (demoMode?null:createResetMailer({origin})):resetMailer;
  const db=openStore(filename,{seedProjects}),secure=new URL(origin).protocol==='https:';
  preserveProjectRoles(db,{seedProjects});
+ // Server status comes from the operator only; the existing server worker keeps it once (see placement.mjs).
+ migrateServerWorkers(db);
  const passwordRecovery=createPasswordRecovery({
   db,origin,mailer:configuredMailer,now:recoveryNow,trustedProxyIps
  });
@@ -80,7 +82,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
  // owner/name of a project's GitHub repository, as the server worker reaches it through the app.
  const appRepository=project=>/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.exec(metadata(db,'room:v1:project:'+project)?.repository??'')?.[1];
  const appShares=(device,project)=>!!studioGithubApp?.configured()&&deviceHost(db,device)?.kind==='server'&&!!appRepository(project);
- const githubAppRoute=createGithubAppRoutes({app:studioGithubApp,user,sessionCookie,secure,readJSON});
+ const githubAppRoute=createGithubAppRoutes({app:studioGithubApp,db,user,sessionCookie,secure,readJSON});
  // Route modules share the host's request parsing and origin/CSRF boundary.
  const authHttpRoute=createAuthHttpRoute({
   db,origin,sessionCookie,user,session,readJSON,parse,fail,uuid,now,loginLimiter,passwordRecovery,onJoin
@@ -311,7 +313,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     // for Git commands that reach GitHub. Delivered with the job, never stored or shown to project code.
     if(job&&githubJobActions.includes(job.action)&&deviceHost(db,d.id)?.kind==='server'&&studioGithubApp?.configured()){
      const repository=appRepository(job.project);
-     if(repository){try{job.github={repository,token:await studioGithubApp.repositoryToken(repository)};}catch{/* Not installed for this repository: the worker uses its previous access. */}}
+     if(repository){try{job.github={repository,token:await studioGithubApp.repositoryToken(repository,{project:job.project})};}catch{/* Not installed for this repository: the worker uses its previous access. */}}
     }
     send({job});return;
    }
@@ -339,7 +341,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
      }
      if(v.ok&&job.action==='preview'&&result.live){
       // Live previews exist only on the server worker next to Studio; the app is reached on the fixed live address.
-      if(metadata(db,'executor:v1:host:'+d.id)?.kind!=='server')throw fail(403,'Live-Vorschau nur vom Server-Worker.');
+      if(deviceHost(db,d.id)?.kind!=='server')throw fail(403,'Live-Vorschau nur vom Server-Worker.');
       const port=Number(result.live.port),expires=Math.min(Number(result.live.expires)||0,now()+3600000);
       if(!Number.isInteger(port)||port<1024||port>65535||expires<=now())throw fail(400,'Ungültige Live-Vorschau.');
       const previewId=token();
@@ -439,7 +441,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     const job=db.prepare('SELECT id,owner,device,project,action,payload,status,created,started,result FROM jobs WHERE id=?').get(jid);
     if(!job)throw fail(404,'Auftrag fehlt.');if(job.action==='codex-account'&&job.owner!==m.id)throw fail(403,'Die ChatGPT-Anmeldung sieht nur die eigene Person.');if(job.action!=='codex-account')requirePermission(db,m,job.project,'view');if(job.action==='local-ai'&&job.owner!==m.id&&!db.prepare('SELECT id FROM devices WHERE id=? AND owner=?').get(job.device,m.id))throw fail(403,'KI-Anfrage ist nur für Absender und Rechnerbesitzer sichtbar.');if(['files','read-file','save-file','create-file'].includes(job.action)&&job.owner!==m.id)throw fail(403,'Dateiinhalte sind nur in der eigenen Arbeitskopie verfügbar.');
     // Results come from the executor itself; say so, so nobody mistakes them for an independent check.
-    const executor=db.prepare('SELECT name FROM devices WHERE id=?').get(job.device),kind=metadata(db,'executor:v1:host:'+job.device)?.kind==='server'?'server':'pc';
+    const executor=db.prepare('SELECT name FROM devices WHERE id=?').get(job.device),kind=deviceHost(db,job.device)?.kind==='server'?'server':'pc';
     send({job:{...job,payload:JSON.parse(job.payload),result:job.result?JSON.parse(job.result):null,executor:{name:executor?.name??null,kind},resultSource:'Vom Ausführer gemeldet, nicht unabhängig geprüft. Vor einer Veröffentlichung prüft die zweite Person bzw. CI.'}});return;
    }
    if(route==='/api/development/events'&&method==='GET'){
@@ -451,7 +453,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
    }
    if(route==='/api/development'){
     const m=user(req);
-    if(method==='GET'){const visible=project=>can(db,m,project,'view');const devices=db.prepare("SELECT d.id,d.owner,d.name,d.seen,d.revoked,CASE WHEN json_extract(h.value,'$.kind')='server' THEN 'server' ELSE 'pc' END AS kind FROM devices d LEFT JOIN workspace_meta h ON h.key='executor:v1:host:'||d.id WHERE d.revoked=0").all();const jobs=db.prepare(`SELECT id,owner,device,project,action,json_object('worktree',json_extract(payload,'$.worktree')) AS payload,status,created,started,CASE WHEN result IS NULL THEN NULL ELSE json_object('branch',json_extract(result,'$.branch'),'commit',json_extract(result,'$.commit'),'url',json_extract(result,'$.url'),'scope',json_extract(result,'$.scope'),'workflow',json_extract(result,'$.workflow')) END AS result FROM jobs ORDER BY created DESC LIMIT 100`).all().filter(j=>j.action==='codex-account'?j.owner===m.id:visible(j.project)).map(j=>({...j,payload:JSON.parse(j.payload),result:j.result?JSON.parse(j.result):null}));const teamDeviceMap={};for(const p of db.prepare('SELECT id FROM projects').all())for(const d of teamDevices(db,m,p.id))(teamDeviceMap[d]??=[]).push(p.id);send({teamDevices:teamDeviceMap,devices,activeDeviceIds:db.prepare("SELECT DISTINCT device FROM jobs WHERE status IN ('queued','running','cancelling')").all().map(j=>j.device),workspaces:listWorkspaces(db).filter(w=>visible(w.project)),tasks:db.prepare("SELECT id,project,title,assignee,status FROM tasks WHERE status!='done' ORDER BY created DESC").all().filter(t=>visible(t.project)),jobs:jobs.map(j=>({...j,reviewState:reviewState(db,j)})),readiness:projectReadiness(db,m.id,{appShares,visible})});return;}
+    if(method==='GET'){const visible=project=>can(db,m,project,'view');const devices=db.prepare("SELECT d.id,d.owner,d.name,d.seen,d.revoked,CASE WHEN json_extract(h.value,'$.kind')='server' AND g.key IS NOT NULL THEN 'server' ELSE 'pc' END AS kind FROM devices d LEFT JOIN workspace_meta h ON h.key='executor:v1:host:'||d.id LEFT JOIN workspace_meta g ON g.key=? || d.id WHERE d.revoked=0").all(serverWorkerKey(''));const jobs=db.prepare(`SELECT id,owner,device,project,action,json_object('worktree',json_extract(payload,'$.worktree')) AS payload,status,created,started,CASE WHEN result IS NULL THEN NULL ELSE json_object('branch',json_extract(result,'$.branch'),'commit',json_extract(result,'$.commit'),'url',json_extract(result,'$.url'),'scope',json_extract(result,'$.scope'),'workflow',json_extract(result,'$.workflow')) END AS result FROM jobs ORDER BY created DESC LIMIT 100`).all().filter(j=>j.action==='codex-account'?j.owner===m.id:visible(j.project)).map(j=>({...j,payload:JSON.parse(j.payload),result:j.result?JSON.parse(j.result):null}));const teamDeviceMap={};for(const p of db.prepare('SELECT id FROM projects').all())for(const d of teamDevices(db,m,p.id))(teamDeviceMap[d]??=[]).push(p.id);send({teamDevices:teamDeviceMap,devices,activeDeviceIds:db.prepare("SELECT DISTINCT device FROM jobs WHERE status IN ('queued','running','cancelling')").all().map(j=>j.device),workspaces:listWorkspaces(db).filter(w=>visible(w.project)),tasks:db.prepare("SELECT id,project,title,assignee,status FROM tasks WHERE status!='done' ORDER BY created DESC").all().filter(t=>visible(t.project)),jobs:jobs.map(j=>({...j,reviewState:reviewState(db,j)})),readiness:projectReadiness(db,m.id,{appShares,visible})});return;}
     if(method!=='POST')throw fail(405,'Methode nicht erlaubt.');
     // Bound editor payloads by the runner's 64 KiB byte limit and by
     // Zod's 65536-character cap; JSON escaping needs a separate wire limit.
@@ -480,7 +482,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
      db.prepare('UPDATE jobs SET status=? WHERE id=?').run(j.status==='queued'?'cancelled':'cancelling',jid);send({ok:true});return;
     }
     if(v.action==='device'){const name=parse(text,v.name),t=token(),did=uuid();db.prepare('INSERT INTO devices(id,owner,name,hash) VALUES(?,?,?,?)').run(did,m.id,name,digest(t));send({id:did,token:t});return;}
-    if(v.action==='revoke'){const did=parse(id,v.id);if(!db.prepare('UPDATE devices SET revoked=1 WHERE id=? AND owner=?').run(did,m.id).changes)throw fail(404,'Gerät nicht gefunden.');db.prepare("UPDATE jobs SET status='cancelled' WHERE device=? AND status='queued'").run(did);send({ok:true});return;}
+    if(v.action==='revoke'){const did=parse(id,v.id);if(!db.prepare('UPDATE devices SET revoked=1 WHERE id=? AND owner=?').run(did,m.id).changes)throw fail(404,'Gerät nicht gefunden.');db.prepare('DELETE FROM workspace_meta WHERE key=?').run(serverWorkerKey(did));db.prepare("UPDATE jobs SET status='cancelled' WHERE device=? AND status='queued'").run(did);send({ok:true});return;}
     const value=parse(z.object({action:z.literal('job'),device:id,project:id,title:text.optional(),scope:z.string().max(240).refine(validScope).optional(),task:id.optional(),operation:z.enum(['inspect','probe','prepare','update','status','check','review','submit','preview','integrate','codex','files','read-file','save-file','create-file','create-file','deploy-key']),file:z.string().min(1).max(400).optional(),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),offset:z.number().int().min(0).max(4194304).optional(),content:z.string().max(65536).optional(),worktree:id.optional(),source:id.optional(),issue:z.number().int().positive().max(2147483647).optional(),prompt:z.string().trim().max(12000).optional()}),v);
     if(!db.prepare('SELECT id FROM projects WHERE id=?').get(value.project))throw fail(404,'Projekt nicht gefunden.');
     // "auto" is resolved here, once; the job row then names the executor that runs it.

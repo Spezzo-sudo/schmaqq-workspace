@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {mkdtempSync,rmSync,existsSync,statSync,readFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,existsSync,statSync,readFileSync,writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {generateKeyPairSync} from 'node:crypto';
+import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import {jwtVerify} from 'jose';
 import {createStudioServer} from './server.mjs';
 import {createGithubApp,githubAppManifest,safeReturn,withNotice} from './github-app.mjs';
@@ -151,26 +151,29 @@ test('GitHub App: owner creates and installs it; redirects are single-use and br
   const repos=await (await request('/api/github-app/repositories',null,member)).json();
   assert.deepEqual(repos.repositories,[{repository:'Spezzo-sudo/Klimafinder-CH',private:false,base:'main'}]);
 
-  // Tokens: restricted to one repository, cached, never for repositories without the app.
+  // Tokens: restricted to one repository and one project, cached, never for repositories without the app.
+  const ownerId=app.db.prepare("SELECT id FROM members WHERE email='owner@fixture.invalid'").get().id;
+  storeMetadata(app.db,'room:v1:project:website',{repository:'https://github.com/Spezzo-sudo/Klimafinder-CH',repositoryBy:ownerId,base:'main',teamShared:true,revision:1});
+  storeMetadata(app.db,'room:v1:project:other',{repository:'https://github.com/Spezzo-sudo/other',repositoryBy:ownerId,base:'main',teamShared:true,revision:1});
+  await assert.rejects(holder.app.repositoryToken('Spezzo-sudo/Klimafinder-CH'),/nur für ein Projekt/,'never without a project');
   const before=github.issued();
-  const t1=await holder.app.repositoryToken('Spezzo-sudo/Klimafinder-CH');
-  const t2=await holder.app.repositoryToken('Spezzo-sudo/Klimafinder-CH');
+  const t1=await holder.app.repositoryToken('Spezzo-sudo/Klimafinder-CH',{project:'website'});
+  const t2=await holder.app.repositoryToken('Spezzo-sudo/Klimafinder-CH',{project:'website'});
+  await assert.rejects(holder.app.repositoryToken('Spezzo-sudo/Klimafinder-CH',{project:'other'}),/nicht das Repository dieses Projekts/,'a cached token stays bound to the project');
   assert.equal(t1,t2);assert.equal(github.issued(),before+1);
   const tokenCall=github.calls.filter(c=>c.method==='POST'&&c.path==='/app/installations/4242/access_tokens').at(-1);
   assert.deepEqual(tokenCall.body,{repositories:['Klimafinder-CH'],permissions:{contents:'write',pull_requests:'write',metadata:'read'}});
-  await assert.rejects(holder.app.repositoryToken('Spezzo-sudo/other'),/noch keinen Zugriff/);
-  await assert.rejects(holder.app.repositoryToken('../etc'),/Repository ungültig/);
+  await assert.rejects(holder.app.repositoryToken('Spezzo-sudo/other',{project:'other'}),/noch keinen Zugriff/);
+  await assert.rejects(holder.app.repositoryToken('../etc',{project:'website'}),/Repository ungültig/);
   // Someone outside Studio installed the app on their own account: Studio refuses to work with it.
-  await assert.rejects(holder.app.repositoryToken('stranger/evil'),/nicht über Studio freigegeben/);
-  assert.equal(await holder.app.branchProtected('Spezzo-sudo/Klimafinder-CH','main'),true);
-  assert.equal(await holder.app.branchProtected('Spezzo-sudo/Klimafinder-CH','develop'),false);
-  await assert.rejects(holder.app.branchProtected('Spezzo-sudo/Klimafinder-CH','../x'),/Zielbranch ungültig/);
+  await assert.rejects(holder.app.repositoryToken('stranger/evil',{project:'website'}),/nicht über Studio freigegeben/);
+  assert.equal(await holder.app.branchProtected('Spezzo-sudo/Klimafinder-CH','main','website'),true);
+  assert.equal(await holder.app.branchProtected('Spezzo-sudo/Klimafinder-CH','develop','website'),false);
+  await assert.rejects(holder.app.branchProtected('Spezzo-sudo/Klimafinder-CH','../x','website'),/Zielbranch ungültig/);
 
   // Project setup: does Studio reach the repository, and is the target branch protected?
-  storeMetadata(app.db,'room:v1:project:website',{repository:'https://github.com/Spezzo-sudo/Klimafinder-CH',base:'main',teamShared:true,revision:1});
-  storeMetadata(app.db,'room:v1:project:other',{repository:'https://github.com/Spezzo-sudo/other',base:'main',teamShared:true,revision:1});
   assert.deepEqual(await (await request('/api/github-app/access?project=website',null,member)).json(),{repository:'Spezzo-sudo/Klimafinder-CH',base:'main',configured:true,access:true,protected:true});
-  assert.deepEqual(await (await request('/api/github-app/access?project=other',null,member)).json(),{repository:'Spezzo-sudo/other',base:'main',configured:true,access:false,protected:null});
+  {const other=await (await request('/api/github-app/access?project=other',null,member)).json();assert.match(other.reason,/noch keinen Zugriff/);delete other.reason;assert.deepEqual(other,{repository:'Spezzo-sudo/other',base:'main',configured:true,access:false,protected:null});}
   assert.equal((await request('/api/github-app/access?project=../x',null,member)).status,400);
 
   // "Neu anfangen" with a completely empty repository: the admin's Studio writes a first README, only while it is empty.
@@ -192,4 +195,59 @@ test('GitHub App routes report not available in demo mode',async()=>{
   const r=await fetch('http://127.0.0.1:'+app.server.address().port+'/api/github-app/create',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
   assert.ok(r.status===401||r.status===409);
  }finally{app.server.closeAllConnections?.();app.server.close();app.db.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+// Sicherheitsprüfung Stufe 2 (09.12.2026): a member must not reach the owner's private repository through an own project.
+test('GitHub App: a token only for the project whose admin gave Studio access to the repository on GitHub',async()=>{
+ const dir=mkdtempSync(path.join(os.tmpdir(),'studio-github-bind-')),github=fakeGithub();
+ await new Promise(r=>github.server.listen(0,'127.0.0.1',r));
+ const api='http://127.0.0.1:'+github.server.address().port,origin='http://127.0.0.1:44356';
+ const credentialsFile=path.join(dir,'github-app.private.json');
+ writeFileSync(credentialsFile,JSON.stringify({id:777,slug:'schmaqq-studio-test',pem,owner:'Spezzo-sudo'}),{mode:0o600});
+ let app,host='';
+ const request=async(route,data,cookie)=>{const r=await fetch(host+route,{method:data?'POST':'GET',headers:{...(data?{Origin:origin,'Content-Type':'application/json'}:{}),...(cookie?{Cookie:cookie}:{})},body:data?JSON.stringify(data):undefined});return {status:r.status,data:await r.json()};};
+ try{
+  const holder={};
+  app=createStudioServer({seedProjects:false,filename:path.join(dir,'db.sqlite'),origin,previewOrigin:'http://127.0.0.1:44357',githubApp:new Proxy({},{get:(_,k)=>holder.app[k]})});
+  const gh=holder.app=createGithubApp({db:app.db,origin,credentialsFile,api,web:'https://github.example'});
+  await new Promise((r,j)=>{app.server.once('error',j);app.server.listen(0,'127.0.0.1',r);});host='http://127.0.0.1:'+app.server.address().port;
+  const cookies={};for(const name of ['owner','mallory']){const r=await fetch(host+'/api/auth/register',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({invite:createInvite(app.db,name+'@fixture.invalid',name==='owner'?'owner':'member'),name,password:'fixture-password-1234'})});cookies[name]=r.headers.get('set-cookie').split(';')[0];}
+  const idOf=name=>app.db.prepare('SELECT id FROM members WHERE email=?').get(name+'@fixture.invalid').id;
+  // The app is installed on the owner's account (from before registration) and on Mallory's own account (registered by her).
+  storeMetadata(app.db,'github-app:v1:installations',{5555:{account:'stranger',addedBy:idOf('mallory'),added:1}});
+  const project=async(who,repository)=>{
+   const id=(await request('/api/room',{action:'create',id:randomUUID(),title:'Projekt '+who,description:''},cookies[who])).data.project;
+   const set=await request('/api/room',{action:'repository',project:id,url:repository,revision:0},cookies[who]);assert.equal(set.status,200,JSON.stringify(set.data));
+   return id;
+  };
+  // The attack: Mallory leads her own project and points it at the owner's private repository.
+  const stolen=await project('mallory','https://github.com/Spezzo-sudo/Klimafinder-CH');
+  await assert.rejects(gh.repositoryToken('Spezzo-sudo/Klimafinder-CH',{project:stolen}),/keinen Zugriff darauf gegeben/);
+  const access=await request('/api/github-app/access?project='+stolen,null,cookies.mallory);
+  assert.equal(access.data.access,false);
+  assert.equal((await request('/api/github-app/start',{project:stolen},cookies.mallory)).status,409,'no README written into a foreign repository');
+  // Making the owner admin of her project does not help: the person who set the repository counts.
+  assert.equal((await request('/api/project-roles',{action:'roles',project:stolen,member:idOf('owner'),roles:['admin']},cookies.mallory)).status,200);
+  await assert.rejects(gh.repositoryToken('Spezzo-sudo/Klimafinder-CH',{project:stolen}),/keinen Zugriff darauf gegeben/);
+  // Another project's repository is never handed out for this project.
+  await assert.rejects(gh.repositoryToken('stranger/evil',{project:stolen}),/nicht das Repository dieses Projekts/);
+  // Her repository list shows only installations she registered.
+  storeMetadata(app.db,'github-app:v1:installations',{4242:{account:'Spezzo-sudo',addedBy:idOf('owner'),added:1},5555:{account:'stranger',addedBy:idOf('mallory'),added:1}});
+  const listed=()=>github.calls.filter(c=>c.method==='POST'&&/access_tokens$/.test(c.path)&&c.body?.permissions?.metadata==='read'&&!c.body.repositories).map(c=>c.path);
+  assert.equal((await request('/api/github-app/repositories',null,cookies.mallory)).status,200);
+  assert.deepEqual(listed(),['/app/installations/5555/access_tokens']);
+  // Legitimate: the owner's own project with the owner's repository; Mallory's project with the installation she registered.
+  const own=await project('owner','https://github.com/Spezzo-sudo/Klimafinder-CH');
+  assert.match(await gh.repositoryToken('Spezzo-sudo/Klimafinder-CH',{project:own}),/^ghs_fixture_/);
+  const hers=await project('mallory','https://github.com/stranger/evil');
+  assert.match(await gh.repositoryToken('stranger/evil',{project:hers}),/^ghs_fixture_/);
+  // Once the person who set it no longer leads the project, the token stops.
+  assert.equal((await request('/api/project-roles',{action:'roles',project:hers,member:idOf('owner'),roles:['admin']},cookies.mallory)).status,200);
+  assert.equal((await request('/api/project-roles',{action:'roles',project:hers,member:idOf('mallory'),roles:['developer']},cookies.owner)).status,200);
+  await assert.rejects(gh.repositoryToken('stranger/evil',{project:hers}),/leitet das Projekt nicht mehr/);
+  // A project member who is not in the project does not see its access state.
+  assert.equal((await request('/api/github-app/access?project='+own,null,cookies.mallory)).status,403);
+ }finally{
+  app?.server.closeAllConnections?.();app?.server.close();app?.previewServer?.close();app?.db?.close();github.server.closeAllConnections?.();github.server.close();rmSync(dir,{recursive:true,force:true});
+ }
 });

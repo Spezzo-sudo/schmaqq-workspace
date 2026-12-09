@@ -19,6 +19,7 @@ const validRepository=value=>typeof value==='string'&&repoName.test(value)&&valu
 // Return paths after GitHub must stay inside Studio (no other host, no protocol-relative URL).
 export const safeReturn=value=>typeof value==='string'&&value.length<=500&&/^\/(?!\/)[\w\-./?=&%]*$/.test(value)?value:'/';
 export function withNotice(returnTo,key,value){const url=new URL(safeReturn(returnTo),'http://studio.invalid');url.searchParams.set(key,value);return url.pathname+url.search;}
+const projectRepository=meta=>/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.exec(meta?.repository??'')?.[1]??null;
 export const githubAppPermissions=Object.freeze({contents:'write',pull_requests:'write',metadata:'read'});
 
 export function githubAppManifest(origin){
@@ -89,20 +90,52 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   if(!Number.isSafeInteger(installation?.id)||!known)throw fail(409,'Dieses Repository wurde nicht über Studio freigegeben. Wähle im Projekt „Zugriff auf GitHub geben“ und gib es dort frei.');
   return installation;
  }
- /** Short-lived token for exactly one repository. Cached until five minutes before expiry. */
- async function repositoryToken(repository){
+ /** Who gave Studio access to this installation: the member who registered it through Studio, or, for an
+  * installation on the app owner's own account from before registration existed, the Studio owner. */
+ function registrarsOf(installation){
+  const entry=installations()[String(installation.id)];
+  if(entry)return typeof entry.addedBy==='string'?[entry.addedBy]:[];
+  return db.prepare("SELECT id FROM members WHERE role='owner'").all().map(m=>m.id);
+ }
+ /**
+  * Repository access belongs to a project (09.12.2026, Sicherheitsprüfung Stufe 2). Studio hands out a token
+  * for a repository only when
+  *  - it is exactly the repository set in this project, and
+  *  - the person who set it is (still) admin of this project, and
+  *  - that person registered the GitHub installation of the repository (gave Studio the access on GitHub
+  *    themselves), or is the Studio owner (who holds the app's key anyway).
+  * Setting someone else's repository in an own project, or adding the person who registered it as admin
+  * of an own project, gives no access.
+  */
+ function authorize(installation,repository,project){
+  if(typeof project!=='string'||!/^[\w-]{1,100}$/.test(project))throw fail(403,'Repository-Zugang gibt es nur für ein Projekt.');
+  const meta=metadata(db,'room:v1:project:'+project),set=projectRepository(meta);
+  if(!set||set.toLowerCase()!==repository.toLowerCase())throw fail(403,'Dieses Repository ist nicht das Repository dieses Projekts.');
+  const setterId=meta.repositoryBy??meta.updatedBy??meta.createdBy;
+  const setter=typeof setterId==='string'?db.prepare('SELECT id,role FROM members WHERE id=?').get(setterId):null;
+  if(!setter||!can(db,setter,project,'admin'))throw fail(409,'Die Person, die das Repository im Projekt eingetragen hat, leitet das Projekt nicht mehr. Die Projektleitung trägt es bitte neu ein.');
+  if(setter.role!=='owner'&&!registrarsOf(installation).includes(setter.id))throw fail(409,'Studio darf dieses Repository für das Projekt nicht nutzen: Eingetragen hat es jemand, der Studio auf GitHub keinen Zugriff darauf gegeben hat. Wer das Repository auf GitHub freigegeben hat, trägt es als Projektleitung selbst ein.');
+ }
+ /**
+  * Short-lived token for exactly one repository, for one project (see authorize). Cached until five minutes
+  * before expiry; the project rule is checked on every call, also for a cached token. */
+ async function repositoryToken(repository,{project}={}){
+  if(!validRepository(repository))throw fail(400,'Repository ungültig.');
   const cached=tokens.get(repository.toLowerCase());
-  if(cached&&cached.expires-300000>now())return cached.token;
+  if(cached&&cached.expires-300000>now()){authorize(cached.installation,repository,project);return cached.token;}
   const installation=await installationFor(repository);
+  authorize(installation,repository,project);
   const created=await call('POST',`/app/installations/${installation.id}/access_tokens`,{bearer:await appJwt(),body:{repositories:[repository.split('/')[1]],permissions:{...githubAppPermissions}}});
   const expires=Date.parse(created?.expires_at??'');
   if(typeof created?.token!=='string'||!created.token||created.token.length>4096||!Number.isFinite(expires))throw fail(502,'GitHub hat keinen gültigen Zugang ausgestellt.');
-  tokens.set(repository.toLowerCase(),{token:created.token,expires});
+  tokens.set(repository.toLowerCase(),{token:created.token,expires,installation:{id:installation.id}});
   return created.token;
  }
- async function repositories(){
+ /** Repositories a person can connect: those of installations they registered (the Studio owner: all). */
+ async function repositories(member){
   const result=[];
-  for(const id of Object.keys(installations())){
+  for(const [id,entry] of Object.entries(installations())){
+   if(member?.role!=='owner'&&entry.addedBy!==member?.id)continue;
    const created=await call('POST',`/app/installations/${id}/access_tokens`,{bearer:await appJwt(),body:{permissions:{metadata:'read'}}});
    for(let page=1;page<=10;page++){
     const list=await call('GET',`/installation/repositories?per_page=100&page=${page}`,{bearer:created.token});
@@ -113,9 +146,9 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   return result.sort((a,b)=>a.repository.localeCompare(b.repository));
  }
  /** Whether the target branch requires changes to go through pull requests (or is at least protected). */
- async function branchProtected(repository,branch){
+ async function branchProtected(repository,branch,project){
   if(!/^[\w./-]{1,100}$/.test(branch)||branch.includes('..'))throw fail(400,'Zielbranch ungültig.');
-  const info=await call('GET',`/repos/${repository}/branches/${encodeURIComponent(branch)}`,{bearer:await repositoryToken(repository)});
+  const info=await call('GET',`/repos/${repository}/branches/${encodeURIComponent(branch)}`,{bearer:await repositoryToken(repository,{project})});
   return info?.protected===true;
  }
  function status(member){
@@ -177,8 +210,8 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   if(!/^[\w-]{1,100}$/.test(project??''))throw fail(400,'Projekt ungültig.');
   const meta=metadata(db,'room:v1:project:'+project),repository=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.exec(meta?.repository??'')?.[1]??null,base=meta?.base??'main';
   if(!repository||!credentials())return {repository,base,configured:!!credentials(),access:false,protected:null};
-  try{await repositoryToken(repository);}catch(e){if(e.status===409)return {repository,base,configured:true,access:false,protected:null};throw e;}
-  let isProtected=null;try{isProtected=await branchProtected(repository,base);}catch{/* unknown stays null */}
+  try{await repositoryToken(repository,{project});}catch(e){if(e.status===409||e.status===403)return {repository,base,configured:true,access:false,protected:null,reason:e.message};throw e;}
+  let isProtected=null;try{isProtected=await branchProtected(repository,base,project);}catch{/* unknown stays null */}
   return {repository,base,configured:true,access:true,protected:isProtected};
  }
  /**
@@ -190,7 +223,7 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   if(!can(db,member,project,'admin'))throw fail(403,'Das macht der Projekt-Admin.');
   const meta=metadata(db,'room:v1:project:'+project),repository=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.exec(meta?.repository??'')?.[1];
   if(!repository)throw fail(409,'Zuerst den Code des Projekts angeben.');
-  const bearer=await repositoryToken(repository);
+  const bearer=await repositoryToken(repository,{project});
   let branches=[];
   try{branches=await call('GET',`/repos/${repository}/branches?per_page=1`,{bearer});}catch(e){if(e.githubStatus!==409)throw e;} // 409: "repository is empty"
   if(Array.isArray(branches)&&branches.length)return {started:false};
@@ -201,7 +234,7 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
  return {status,projectAccess,startCreation,startInstallation,finishCreation,finishInstallation,repositories,repositoryToken,branchProtected,startEmptyRepository,configured:()=>!!credentials()};
 }
 
-export function createGithubAppRoutes({app,user,sessionCookie,secure,readJSON}){
+export function createGithubAppRoutes({app,db,user,sessionCookie,secure,readJSON}){
  const name=sessionCookie+'_github_app';
  const binding=(value,age)=>`${name}=${value}; Path=/api/github-app; HttpOnly; SameSite=Lax; Max-Age=${age}${secure?'; Secure':''}`;
  const cookie=req=>req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1);
@@ -213,8 +246,8 @@ export function createGithubAppRoutes({app,user,sessionCookie,secure,readJSON}){
   if(!app)throw fail(409,'GitHub-App ist in dieser Umgebung nicht verfügbar.');
   if(route==='/api/github-app/create'&&method==='POST'){const member=user(req);const {browser,...form}=app.startCreation(member,await returnOf(req));res.setHeader('Set-Cookie',binding(browser,600));send(form);return true;}
   if(route==='/api/github-app/install'&&method==='POST'){const member=user(req);const {browser,url:target}=app.startInstallation(member,await returnOf(req));res.setHeader('Set-Cookie',binding(browser,600));send({url:target});return true;}
-  if(route==='/api/github-app/repositories'&&method==='GET'){user(req);send({repositories:await app.repositories()});return true;}
-  if(route==='/api/github-app/access'&&method==='GET'){user(req);send(await app.projectAccess(url.searchParams.get('project')));return true;}
+  if(route==='/api/github-app/repositories'&&method==='GET'){send({repositories:await app.repositories(user(req))});return true;}
+  if(route==='/api/github-app/access'&&method==='GET'){const member=user(req),project=url.searchParams.get('project');if(!/^[\w-]{1,100}$/.test(project??''))throw fail(400,'Projekt ungültig.');if(db&&!can(db,member,project,'view'))throw fail(403,'Du bist in diesem Projekt nicht dabei.');send(await app.projectAccess(project));return true;}
   if(route==='/api/github-app/start'&&method==='POST'){const member=user(req),body=await readJSON(req,2000);send(await app.startEmptyRepository(member,body?.project));return true;}
   if(route==='/api/github-app/created'&&method==='GET'){
    let destination;

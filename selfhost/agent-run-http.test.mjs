@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import os from 'node:os';
@@ -317,6 +318,7 @@ test('planning: the lead proposes a few tasks in one run; accepting the plan cre
  f.app.db.prepare('INSERT INTO devices(id,owner,name,hash,seen,revoked) VALUES(?,?,?,?,?,0)').run(device,alice.id,'Werkstatt',randomUUID(),Date.now()+3600000);
  f.app.db.prepare('INSERT INTO runner_project_state(device,projects,updated) VALUES(?,?,?)').run(device,JSON.stringify([{id:project,check:true}]),Date.now());
  f.app.db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('executor:v1:host:'+device,JSON.stringify({kind:'server',os:'linux',arch:'x64',node:'24',cpus:2,memoryMb:2048}));
+ grantServerWorker(f.app.db,device);
  assert.equal((await f.get('/api/collaboration/task?id='+codeTask.id,{cookie:alice.cookie})).data.coding.setup,'signin');
  const general=(await f.get('/api/collaboration/task?id='+state.tasks.find(t=>t.title!=='Überschrift kürzen').id,{cookie:alice.cookie})).data;
  assert.equal(general.coding,null,'no setup step for a task without code');

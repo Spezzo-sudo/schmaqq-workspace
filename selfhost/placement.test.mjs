@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import os from 'node:os';
@@ -17,7 +18,7 @@ test('placement v1 follows the project rule, prefers reachable servers and never
   const a=await request('/api/auth/register',{invite:createInvite(app.db,'a@fixture.invalid','owner'),name:'A',password:'fixture-password-1234'});
   const b=await request('/api/auth/register',{invite:createInvite(app.db,'b@fixture.invalid'),name:'B',password:'fixture-password-1234'});
   const pc=(await request('/api/development',{action:'device',name:'Laptop'},a.cookie)).data;
-  const server=(await request('/api/development',{action:'device',name:'VPS-Worker'},a.cookie)).data;
+  const server=(await request('/api/development',{action:'device',name:'VPS-Worker'},a.cookie)).data;grantServerWorker(app.db,server.id);
   const foreign=(await request('/api/development',{action:'device',name:'B-PC'},b.cookie)).data;
   assert.equal((await request('/api/runner/capabilities',capabilities('pc',['website']),null,pc.token)).status,200);
   assert.equal((await request('/api/runner/capabilities',capabilities('server',['website']),null,server.token)).status,200);

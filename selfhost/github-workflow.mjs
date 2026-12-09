@@ -19,8 +19,8 @@ export function createGithubWorkflow({db,tokens={},request=fetch,app=null}){
    return response.status===204?null:response.json();
   };
  }
- async function client(member,repo){
-  if(appMode()&&repo)return caller(await app.repositoryToken(repo));
+ async function client(member,repo,project){
+  if(appMode()&&repo)return caller(await app.repositoryToken(repo,{project}));
   const token=tokens[member.id];if(!token)throw teamError(409,'Dein persönlicher Repository-Zugang ist noch nicht eingerichtet. Unter Team & Verbindungen das eigene GitHub-Konto verbinden und den Repository-Zugang vom Betreiber einrichten lassen.');
   const call=caller(token);
   const profile=await call('GET','/user'),linked=db.prepare('SELECT subject FROM github_connections WHERE member=?').get(member.id);
@@ -68,7 +68,7 @@ export function createGithubWorkflow({db,tokens={},request=fetch,app=null}){
   return {configured:true,number:pr.number,url:`https://github.com/${s.repo}/pull/${pr.number}`,commit:s.result.commit,state:pr.merged_at?'merged':pr.state,review:reviewState(db,s.job),mergeable:pr.mergeable===true,checks:'Beim Zusammenführen werden GitHub-Prüfungen und Branchschutz erneut geprüft.'};
  }
  async function perform(action,jobId,member,decision,body=''){
-  const s=source(jobId),call=await client(member,s.repo);
+  const s=source(jobId),call=await client(member,s.repo,s.job.project);
   if(s.task&&action!=='refresh'){
    const contract=taskContract(db,s.task),payload=JSON.parse(s.job.payload);
    if(contract.revision!==(payload.contractRevision??0)||contract.blocked||contract.cancelled)throw teamError(409,'Auftrag oder Abschlussbedingungen haben sich geändert. Einen neuen Stand einreichen.');
@@ -126,7 +126,7 @@ export function createGithubWorkflow({db,tokens={},request=fetch,app=null}){
   const latest=metadata(db,'room:v1:project:'+project,{revision:0});
   if(latest.revision!==revision||latest.repository)throw teamError(409,'Repository angelegt, aber Projekteinstellungen inzwischen geändert. Bitte das Repository ausdrücklich verbinden.');
   const result={ok:true,repository:'https://github.com/'+repo.full_name,base:repo.default_branch};
-  storeMetadata(db,'room:v1:project:'+project,{...latest,repository:result.repository,base:result.base,teamShared:true,revision:revision+1});
+  storeMetadata(db,'room:v1:project:'+project,{...latest,repository:result.repository,repositoryBy:member.id,base:result.base,teamShared:true,revision:revision+1});
   storeMetadata(db,'team:v1:create-repository:'+id,{member:member.id,project,name,completed:true,result});
   teamEvent(db,{actor:member.id,project,kind:'repository',body:'Privates gemeinsames Repository angelegt'});return result;
  }

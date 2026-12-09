@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -30,7 +31,7 @@ test('a live preview from the server worker becomes a secret link that proxies t
  const owner=await request('/api/auth/register',{invite:createInvite(studio.db,'o@fixture.invalid','owner'),name:'O',password:'fixture-password-1234'});
  const host={models:[],status:'disabled',allowTeam:false,projects:[],codex:'disabled',development:[{id:'website',setupVersion:1,check:true,preview:true,allowCodex:false,publish:false}]};
  async function worker(kind){
-  const d=(await request('/api/development',{action:'device',name:kind},owner.cookie)).data;
+  const d=(await request('/api/development',{action:'device',name:kind},owner.cookie)).data;if(kind==='server')grantServerWorker(studio.db,d.id);
   await request('/api/runner/capabilities',{...host,host:{kind,os:'linux',arch:'x64',node:'v24',cpus:1,memoryMb:2048}},null,d.token);
   await request('/api/runner/poll',{},null,d.token);
   const prepared=(await request('/api/development',{action:'job',device:d.id,project:'website',operation:'prepare'},owner.cookie)).data;

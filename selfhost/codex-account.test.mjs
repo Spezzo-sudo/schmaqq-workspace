@@ -1,5 +1,6 @@
 // Each member's own ChatGPT sign-in on the server worker: strictly separated, owner-only, phone-friendly.
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync,existsSync,realpathSync} from 'node:fs';
 import {spawn} from 'node:child_process';
@@ -127,7 +128,7 @@ test('studio: each member starts and sees only their own sign-in; others get 403
  const project=(await request('/api/room',{action:'create',id:randomUUID(),title:'Team',description:'',members:[bId]},a.cookie)).data.project;
  // Before any server worker exists, connecting is refused with a clear reason.
  assert.equal((await request('/api/codex-account',{action:'connect'},b.cookie)).status,409);
- const server=(await request('/api/development',{action:'device',name:'VPS-Worker'},a.cookie)).data;
+ const server=(await request('/api/development',{action:'device',name:'VPS-Worker'},a.cookie)).data;grantServerWorker(app.db,server.id);
  assert.equal((await request('/api/runner/capabilities',capabilities('server',[project]),null,server.token)).status,200);
  await request('/api/runner/poll',{},null,server.token);
 
