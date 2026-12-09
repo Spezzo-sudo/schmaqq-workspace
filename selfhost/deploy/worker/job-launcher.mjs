@@ -23,6 +23,8 @@ export const JOB_USER='schmaqq-job',JOB_GROUP='schmaqq-jobs';
 export const LIVE_USER='schmaqq-live';
 const NODE_DIR='/usr/local/lib/schmaqq-worker/node/bin';
 const PROXY='http://127.0.0.60:3128';
+/** Codex units go out through their own listener with a narrow list (OpenAI sign-in and Codex only; see egress-proxy.mjs). */
+export const CODEX_PROXY_HOST='127.0.0.61',CODEX_PROXY='http://'+CODEX_PROXY_HOST+':3128';
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 /** Codex (ChatGPT sign-in) per member: one private folder each. The launcher picks the folder from the
  * member id the worker passes (taken by Studio from the job's owner, never from user input), binds exactly
@@ -84,7 +86,9 @@ export function jobUnitArgs({unit,dir,argv,timeoutMs,serve,network='proxy',codex
  const binds=[...new Set([home,workDir??(home?null:dir)].filter(Boolean))];
  const seconds=Math.max(1,Math.min(Math.ceil(timeoutMs/1000),3600));
  const isolated=network==='private'&&!serve;
- const net=isolated?['PrivateNetwork=yes']:['IPAddressDeny=any',serve?`IPAddressAllow=127.0.0.60/32 ${LIVE_SOURCE}/32`:'IPAddressAllow=127.0.0.60/32'];
+ // A unit with the member's sign-in (Codex) reaches only the narrow Codex listener, never the normal proxy.
+ const proxyUrl=home?CODEX_PROXY:PROXY,proxyHost=home?CODEX_PROXY_HOST:'127.0.0.60';
+ const net=isolated?['PrivateNetwork=yes']:['IPAddressDeny=any',serve?`IPAddressAllow=${proxyHost}/32 ${LIVE_SOURCE}/32`:`IPAddressAllow=${proxyHost}/32`];
  const p=[
   `User=${serve?LIVE_USER:JOB_USER}`,`Group=${JOB_GROUP}`,'UMask=0002',
   'NoNewPrivileges=yes','CapabilityBoundingSet=','RestrictSUIDSGID=yes','LockPersonality=yes','RestrictRealtime=yes','RestrictNamespaces=yes',
@@ -98,7 +102,7 @@ export function jobUnitArgs({unit,dir,argv,timeoutMs,serve,network='proxy',codex
   'RestrictAddressFamilies=AF_INET AF_INET6',...net,
   'MemoryMax=2G','MemorySwapMax=0','CPUQuota=150%','TasksMax=256',`RuntimeMaxSec=${seconds}`
  ];
- const proxy=isolated?['NO_PROXY=*']:[`HTTPS_PROXY=${PROXY}`,`HTTP_PROXY=${PROXY}`,`https_proxy=${PROXY}`,`http_proxy=${PROXY}`,'NODE_USE_ENV_PROXY=1'];
+ const proxy=isolated?['NO_PROXY=*']:[`HTTPS_PROXY=${proxyUrl}`,`HTTP_PROXY=${proxyUrl}`,`https_proxy=${proxyUrl}`,`http_proxy=${proxyUrl}`,'NODE_USE_ENV_PROXY=1'];
  const env=[`HOME=/tmp`,`PATH=${NODE_DIR}:/usr/bin:/bin`,'NODE_ENV=production',...proxy,'npm_config_cache=/tmp/.npm',
   ...(serve?[`HOST=${LIVE_HOST}`,`PORT=${serve.port}`,`NO_PROXY=${LIVE_HOST}`]:[]),...(home?[`CODEX_HOME=${home}`]:[])];
  return [...(serve?['--quiet','--collect']:['--wait','--pipe','--quiet','--collect']),`--unit=${unit}`,...p.flatMap(x=>['-p',x]),...env.flatMap(x=>['-E',x]),`--working-directory=${workDir??home??dir}`,'--',...argv];
