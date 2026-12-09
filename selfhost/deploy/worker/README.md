@@ -18,6 +18,8 @@ Studio wie jeder PC sehen und widerrufen.
   Programmierlauf): `auth.openai.com`, `chatgpt.com`, `api.openai.com`, kein GitHub, keine npm-Registry
   (enger machen über `EGRESS_CODEX_ALLOW`). Codex kann im Lauf also keine Pakete installieren; Tests nutzen die
   `node_modules`, die der normale Job in der Kopie vorbereitet hat. `install-worker.sh` wartet auf beide Listener.
+- Beide Listener leiten nur weiter, wenn der TLS-Servername genau dem CONNECT-Ziel entspricht (kein ECH, kein
+  Nicht-TLS; Ausnahme Git über SSH zu `ssh.github.com`).
 - Gemeinsame Limits aller Jobs: 2 GB RAM ohne Swap, 1,5 CPU, 256 Prozesse; Zeitlimits je Befehl kommen vom Runner.
 - `schmaqq-studio-worker-probe.service` hat exakt dieselben Sandbox-Zeilen und prüft sie (`probe-sandbox.mjs`).
 
@@ -36,7 +38,8 @@ Studio wie jeder PC sehen und widerrufen.
 - Vor jedem Programmierlauf bleibt im Ordner nur `auth.json`; alles andere (Einstellungen, AGENTS.md, Skills, Links)
   entfernt der Launcher. Das Token selbst ist für Codex und seine Befehle lesbar (Restrisiko, siehe `docs/SECURITY.md`).
 - Git-Befehle des Workers auf einer Kopie nutzen nur das Git-Verzeichnis im Repository (`.git/worktrees/<name>`),
-  nie eine `.git`-Datei, die ein Job umgeschrieben hat (`selfhost/git-safety.mjs`).
+  nie eine `.git`-Datei, die ein Job umgeschrieben hat (`selfhost/git-safety.mjs`). Kopien mit eingebettetem
+  Repository (`sub/.git`) oder Submodul-Einträgen werden verweigert.
 - Codex ist eine eigene, fest versionierte Kopie unter `/usr/local/lib/schmaqq-worker/codex` (sha512 geprüft),
   nie `/usr/bin/codex`. Codex-Codeaufträge sind auf dem Server-Worker gesperrt, bis sie über diese Anmeldung laufen.
 - Voraussetzung: Im ChatGPT-Workspace ist „Device Code Login“ erlaubt.
