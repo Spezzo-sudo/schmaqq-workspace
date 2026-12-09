@@ -61,8 +61,8 @@ export function runLine(run:Run,name:string,now:number,online=true,connected=tru
  if(run.status==='running'&&run.followUp)return {tone:'work',text:`${name} meldet sich zurück · ${duration(now-(run.started??run.created))}`,stop:true,retry:false};
  if(run.status==='running'){const last=run.steps?.at(-1)?.tool;return {tone:'work',text:`${name} ${last&&steps[last]?steps[last]:'denkt nach'} · ${duration(now-(run.started??run.created))}`,stop:true,retry:false};}
  if(run.status==='cancelling')return {tone:'work',text:`${name} hört auf …`,stop:false,retry:false};
- if(run.status==='cancelled')return {tone:'stop',text:`${name} wurde gestoppt.`,stop:false,retry:true};
- if(run.status==='failed')return {tone:'fail',text:`${name} hat nicht geantwortet. `+(failures[run.errorCode??'']??'Dabei ist ein Fehler passiert.'),stop:false,retry:true};
+ if(run.status==='cancelled')return {tone:'stop',text:`${name} wurde gestoppt.`,stop:false,retry:!run.followUp};
+ if(run.status==='failed')return {tone:'fail',text:`${name} hat nicht geantwortet. `+(failures[run.errorCode??'']??'Dabei ist ein Fehler passiert.'),stop:false,retry:!run.followUp};
  return null;
 }
 

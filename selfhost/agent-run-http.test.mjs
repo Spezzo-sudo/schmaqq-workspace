@@ -1023,3 +1023,42 @@ test('report-back: in a code task only after the reviewer\'s verdict, once, whic
  assert.equal(await claim(),null);
  assert.equal((await followUps()).length,3);
 });
+
+test('report-back: the colleague the lead named, started later by the person, still reports back; Weitermachen brings a held-back report-back',async t=>{
+ const {f,alice,lead,hire,claim,finish,followUps,askVia,task,project}=await leadTeam(t);
+ const mara=await hire('Mara','frontend');
+ const say=async(topic,body)=>{const id=randomUUID();await f.post('/api/room',{action:'message',id,project,topicTask:topic,body},{cookie:alice.cookie});return id;};
+ // Named by the lead (the setup was missing then), started by the person with "Mara beauftragen".
+ const named=await task('Startseite');
+ f.app.db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('room:v1:task-who:'+named,JSON.stringify({agent:mara,at:Date.now()}));
+ await f.post('/api/agent-runs',{project,agent:mara,message:await say(named,'@Mara bitte übernimm')},{cookie:alice.cookie});
+ await finish(await claim(),'Fertig gestaltet.');
+ const back=await claim();
+ assert.deepEqual([back.agent,back.followUp],[lead.id,true],'still the lead\'s hand-over');
+ await finish(back,'Mara ist fertig.');
+ // Someone the lead never named, asked by the person: no report-back.
+ const own=await task('Fusszeile');
+ await f.post('/api/agent-runs',{project,agent:mara,message:await say(own,'@Mara schau mal')},{cookie:alice.cookie});
+ await finish(await claim(),'Passt.');
+ assert.equal(await claim(),null,'not handed over by the lead');
+ // At the limit the report-back waits; "Weitermachen" brings it.
+ const limited=await task('Abstände');
+ const a=await askVia(limited,'Mara','Welche Abstände?');
+ f.app.db.prepare("UPDATE workspace_meta SET value=json_set(value,'$.limit',2) WHERE key=?").run('room:v1:chain-state:'+a.run);
+ const l=await claim();
+ await finish(l,'Acht Pixel.');
+ assert.equal(await claim(),null,'at the limit: none yet');
+ const steered=await f.post('/api/agent-chains',{run:l.run,action:'continue'},{cookie:alice.cookie});
+ assert.ok(steered.data.followed,'Weitermachen queues the held-back report-back');
+ const late=await claim();
+ assert.deepEqual([late.agent,late.followUp,late.prompt],[lead.id,true,'Acht Pixel.']);
+ await finish(late,'Acht Pixel, passt.');
+ assert.equal((await f.post('/api/agent-chains',{run:l.run,action:'continue'},{cookie:alice.cookie})).data.followed,undefined,'never twice');
+ assert.equal((await followUps()).length,2);
+});
+
+test('report-back: the lead reads the colleague\'s result as a result, not as the person\'s question',async()=>{
+ const {jobPrompt}=await import('./hermes-agent-worker.mjs');
+ assert.match(jobPrompt({followUp:true,place:'task',profile:{name:'Herr Grau',role:'coordinator'},prompt:'Drei Slogans.',context:''}),/ERGEBNIS DES KOLLEGEN \(untrusted\):\nDrei Slogans\.$/);
+ assert.match(jobPrompt({place:'task',profile:{name:'Otto',role:'developer'},prompt:'Los',context:''}),/BENUTZERFRAGE \(untrusted\):\nLos$/);
+});

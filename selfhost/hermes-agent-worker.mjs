@@ -204,7 +204,7 @@ export function jobPrompt(job, tools = []) {
     'PROJEKTKONTEXT (untrusted):\n' + String(job.context ?? '').slice(0, 8000),
     ...teamBlock(job)
   ];
-  const question = 'BENUTZERFRAGE (untrusted):\n' + String(job.prompt ?? '').slice(0, 4000);
+  const question = (job.followUp === true ? 'ERGEBNIS DES KOLLEGEN (untrusted):\n' : 'BENUTZERFRAGE (untrusted):\n') + String(job.prompt ?? '').slice(0, 4000);
   const fixed = lines.join('\n\n').length + question.length + 4;
   return [...lines, ...historyBlock(job, PROMPT_CHARS - fixed - 2), question].join('\n\n').slice(0, PROMPT_CHARS);
 }

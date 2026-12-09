@@ -393,6 +393,12 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         id: run, owner: member.id, project: request.project, agent: agent.id,
         source_message: request.message, model: modelFor(agent), status: 'queued', created: now
       });
+      // The colleague the lead named for this task, started by the person once the setup was done ("<Name> beauftragen"):
+      // still the lead's hand-over, so he reports back when the work is done (09.12.2026).
+      const topic = taskTopic(request.project, request.message);
+      const intended = topic ? metaGet('room:v1:task-who:' + topic) : null;
+      const lead = intended?.agent === agent.id && !agent.lead ? agentsFor(db, request.project).find(a => a.lead && a.active !== false) : null;
+      if (lead) metaPut('room:v1:chain-state:' + run, { ...chainState(run), handedBy: lead.id });
       return { run, status: 'queued', reused: false };
     });
   }
@@ -836,7 +842,10 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       const used = runs.filter(r => !['failed', 'cancelled'].includes(r.status)).length;
       // Another round: up to six more agent answers from where the chain stands now.
       metaPut('room:v1:chain-state:' + root, { ...state, stopped: false, limit: used + CHAIN_LIMIT });
-      return { ok: true, limit: used + CHAIN_LIMIT };
+      // If the lead's report-back was held back by the limit, it comes now.
+      const last = runs.filter(r => r.status === 'completed' && r.completed_message).sort((a, b) => b.finished - a.finished)[0];
+      const followed = last ? followUp(root, last.completed_message, now) : null;
+      return { ok: true, limit: used + CHAIN_LIMIT, ...(followed ? { followed } : {}) };
     }
     metaPut('room:v1:chain-state:' + root, { ...state, stopped: true });
     for (const r of runs) {
@@ -880,6 +889,10 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
    * Must run inside a transaction.
    */
   function followUp(root, sourceMessage, now) {
+    // A side effect: whatever goes wrong here must never roll back the colleague's answer or the code report.
+    try { return queueFollowUp(root, sourceMessage, now); } catch { return null; }
+  }
+  function queueFollowUp(root, sourceMessage, now) {
     const state = chainState(root), runs = chainRuns(root);
     if (!state.handedBy || state.stopped || !sourceMessage) return null;
     if (runs.some(r => ['queued', 'running', 'cancelling'].includes(r.status))) return null;
@@ -895,10 +908,13 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const topic = taskTopic(project, sourceMessage);
     const task = topic && db.prepare('SELECT * FROM tasks WHERE id=?').get(topic);
     if (!task || task.status === 'done' || taskContract(db, task).cancelled) return null;
+    // Only code runs of this chain count: a job someone started by hand or another chain's job must not block it forever.
+    const ids = JSON.stringify(runs.map(r => r.id));
     const openCode = db.prepare(`SELECT 1 FROM jobs j JOIN workspaces w ON w.job=json_extract(j.payload,'$.worktree')
-      WHERE w.task=? AND j.action='codex' AND (j.status NOT IN ('completed','failed','cancelled','interrupted')
-        OR (json_extract(j.payload,'$.agent.run') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workspace_meta m WHERE m.key='room:v1:code-reported:'||j.id)))
-      LIMIT 1`).get(task.id);
+      WHERE w.task=? AND j.action='codex' AND json_extract(j.payload,'$.agent.run') IN (SELECT value FROM json_each(?))
+        AND (j.status NOT IN ('completed','failed','cancelled','interrupted')
+          OR NOT EXISTS (SELECT 1 FROM workspace_meta m WHERE m.key='room:v1:code-reported:'||j.id))
+      LIMIT 1`).get(task.id, ids);
     if (openCode) return null;
     // In a code task a developer's work ends with his reported code run (then the reviewer's verdict), not with his answer.
     // A code run the person stopped ends there.
@@ -1220,8 +1236,10 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     }
     if (route === '/api/agent-chains') {
       const body = parse(chainRequest, await readJSON(req, 1024));
-      send(transaction(db, () => steerChain(member, body, now)));
+      const steered = transaction(db, () => steerChain(member, body, now));
+      send(steered);
       runMoved(member.id, store.run(body.run).project);
+      if (steered.followed) waiting.get(member.id)?.(); // the held-back report-back starts right away
       return;
     }
     if (route === '/api/agent-runs/cancel') {
