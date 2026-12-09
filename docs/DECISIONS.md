@@ -2,6 +2,11 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 09.12.2026 (Einrichten in einem Rutsch, allein freigeben, Freigeben übernimmt gleich mit – Baustein C)
+- **Checkliste „Bereit zum Bauen“:** Statt eines Schritts nach dem anderen sieht die Person in einer Code-Aufgabe alle drei Punkte auf einmal (Code verbunden, Arbeitsplatz bereit, ChatGPT fürs Programmieren verbunden) mit ✓/○ und genau einem Knopf für den ersten offenen Punkt. Der Server liefert alle drei für die ansehende Person (`codeChecks`, gleiche Regel wie der Programmierlauf); auf einem eigenen PC zählt ChatGPT als erledigt.
+- **Allein im Projekt = allein freigeben:** Darf sonst niemand im Projekt freigeben (Projektleitung oder Prüfer; wer nur zuschaut, nur entwickelt oder entfernt ist, zählt nicht), gibt der Autor bzw. die Projektleitung die eigene Änderung selbst frei, auch bei „Zweite Person gibt frei“. Geprüft auf dem Server bei jeder Freigabe (Code, sonstige Ergebnisse, Zählung) und noch einmal beim Übernehmen: Ist inzwischen jemand dazugekommen, der freigeben darf, reicht die eigene Freigabe nicht mehr. Mit persönlichem GitHub-Zugang bleibt die eigene Freigabe in Studio (GitHub nimmt sie vom Autor nicht an); verlangt GitHub beim Zusammenführen eine zweite Person, sagt Studio das so.
+- **Freigeben und übernehmen:** Darf die freigebende Person auch übernehmen (Autor oder Projektleitung), macht ein Knopf beides in einer Anfrage, mit denselben Prüfungen wie das einzelne Übernehmen. Die Freigabe wird zuerst gespeichert; klappt das Übernehmen nicht, bleibt sie, der Grund steht an der Aufgabe, „Nochmal übernehmen“ führt nie doppelt zusammen. Die Frage „Wo soll man das Ergebnis sehen?“ beantwortet die Projektleitung im selben Fenster.
+
 ## 08.12.2026 (Vorschau mit eigenem Benutzer)
 - **Sicherheitslücke geschlossen:** Eine Live-Vorschau ist Projektcode, der weiterläuft, während andere Aufträge starten. Sie lief unter demselben Benutzer wie Programmierläufe und hätte über `/proc/<pid>/root` deren Dateien lesen können, auch die ChatGPT-Anmeldung. Jetzt läuft sie als `schmaqq-live` (nur die gemeinsame Gruppe für die Arbeitskopie). Erster Schritt von Baustein F (mehrere Aufträge gleichzeitig); der Bauplan für F und D steht in der Arbeitsliste.
 
