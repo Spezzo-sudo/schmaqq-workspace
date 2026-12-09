@@ -33,6 +33,8 @@ export function createAuthHttpRoute({
   db,
   origin,
   sessionCookie,
+  sessionToken = req => req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + sessionCookie + '=([\\w-]+)'))?.[1],
+  clearSessionCookies = () => [`${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`],
   user,
   session,
   readJSON,
@@ -175,9 +177,10 @@ export function createAuthHttpRoute({
       return true;
     }
     if (route === '/api/auth/logout' && method === 'POST') {
-      const t = req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + sessionCookie + '=([\\w-]+)'))?.[1];
+      const t = sessionToken(req);
       if (t) db.prepare('DELETE FROM sessions WHERE hash=?').run(digest(t));
-      res.setHeader('Set-Cookie', `${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+      // Same attributes as the session cookie (Secure over HTTPS), and the old cookie name too.
+      res.setHeader('Set-Cookie', clearSessionCookies());
       send({
         ok: true
       });
@@ -263,7 +266,7 @@ export function createAuthHttpRoute({
       const v = parse(z.object({ current: z.string().min(1).max(200), password: z.string().min(12).max(200) }), await readJSON(req, 2048));
       if (!loginLimiter.consumeAccount(m.email)) throw fail(429, 'Bitte eine Minute warten.');
       if (!passwordValid(v.current, m.password)) throw fail(403, 'Das bisherige Passwort stimmt nicht.');
-      const t = req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + sessionCookie + '=([\\w-]+)'))?.[1];
+      const t = sessionToken(req);
       transaction(db, () => {
         db.prepare('UPDATE members SET password=? WHERE id=?').run(passwordHash(v.password), m.id);
         db.prepare('DELETE FROM sessions WHERE member=? AND hash<>?').run(m.id, t ? digest(t) : '');

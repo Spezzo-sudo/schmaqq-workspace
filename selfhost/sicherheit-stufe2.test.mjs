@@ -112,3 +112,68 @@ test('a live preview forwards only to the fixed live port range, never to other 
  assert.throws(()=>validateProjectPlan({version:1,check:['npm','test'],preview:{serve:{argv:['npm','start'],port:8787}}}),/3000 bis 3999/);
  assert.equal(validateProjectPlan({version:1,check:['npm','test'],preview:{serve:{argv:['npm','start'],port:3000}}}).preview.serve.port,3000);
 });
+
+test('over HTTPS the session cookie is __Host- bound; old sessions move over once; logout clears both with Secure',async t=>{
+ const f=await fixture(t,{origin:'https://studio.fixture.invalid',previewOrigin:'https://preview.fixture.invalid'});
+ const call=(route,value,cookie)=>fetch(f.base+route,{method:value?'POST':'GET',headers:{...(value?{Origin:'https://studio.fixture.invalid','Content-Type':'application/json'}:{}),...(cookie?{Cookie:cookie}:{})},body:value?JSON.stringify(value):undefined});
+ const r=await call('/api/auth/register',{invite:createInvite(f.app.db,'a@fixture.invalid','owner'),name:'A',password:'fixture-password-1234'});
+ const set=r.headers.getSetCookie();
+ assert.match(set[0],/^__Host-studio_session=[\w-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=604800; Secure$/);
+ assert.ok(!/Domain=/i.test(set[0]));
+ const fresh=set[0].split(';')[0];
+ assert.equal((await call('/api/auth/me',null,fresh)).status===401,false);
+ // Someone still signed in under the old name keeps working and gets the new cookie with the remaining lifetime.
+ const old=token();f.app.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(old),f.idOf('a'),Date.now()+3600000);
+ const moved=await call('/api/rooms',null,'studio_session='+old);
+ assert.equal(moved.status,200);
+ const cookies=moved.headers.getSetCookie();
+ assert.ok(cookies.some(c=>c.startsWith('__Host-studio_session='+old+';')&&/Max-Age=3[56]\d\d/.test(c)&&/Secure/.test(c)),cookies.join(' | '));
+ assert.ok(cookies.some(c=>/^studio_session=; .*Max-Age=0; Secure$/.test(c)),'the old cookie is removed');
+ // An unknown old cookie is not moved.
+ assert.deepEqual((await call('/api/rooms',null,'studio_session='+token())).headers.getSetCookie(),[]);
+ // Logout ends the session and clears both names, with Secure.
+ const out=await call('/api/auth/logout',{},'__Host-studio_session='+old);
+ assert.equal(out.status,200);
+ const cleared=out.headers.getSetCookie();
+ assert.ok(cleared.some(c=>/^__Host-studio_session=; .*Max-Age=0; Secure$/.test(c)),cleared.join(' | '));
+ assert.ok(cleared.some(c=>/^studio_session=; .*Max-Age=0; Secure$/.test(c)));
+ assert.equal((await call('/api/rooms',null,'__Host-studio_session='+old)).status,401);
+ // Browser protections on every app response; HSTS only over HTTPS.
+ const page=await call('/');
+ const csp=page.headers.get('content-security-policy');
+ for(const part of ["default-src 'self'","script-src 'self'","style-src 'self'","img-src 'self' data: blob:","connect-src 'self'","frame-ancestors 'none'","base-uri 'none'","form-action 'self' https://github.com"])assert.ok(csp.includes(part),part);
+ assert.ok(!csp.includes('unsafe-inline')&&!csp.includes('unsafe-eval'));
+ assert.equal(page.headers.get('strict-transport-security'),'max-age=31536000; includeSubDomains');
+});
+
+test('plain HTTP (local) keeps the plain cookie name and sends no HSTS',async t=>{
+ const f=await fixture(t);
+ const r=await f.request('/api/auth/register',{invite:createInvite(f.app.db,'a@fixture.invalid','owner'),name:'A',password:'fixture-password-1234'});
+ assert.match(r.headers.get('set-cookie'),/^studio_session=[\w-]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=604800$/);
+ assert.equal(r.headers.get('strict-transport-security'),null);
+ assert.ok(r.headers.get('content-security-policy').includes("frame-ancestors 'none'"));
+});
+
+test('a GET on the pull-request status only reads; it never opens a pull request',async t=>{
+ const calls=[];
+ const githubApp={configured:()=>true,repositoryToken:async()=>'ghs_fixture',status:()=>({configured:true,canCreate:false,installations:[]})};
+ // Stand-in for GitHub (installed before Studio starts, which keeps a reference to fetch).
+ const realFetch=globalThis.fetch;
+ globalThis.fetch=async(url,init)=>{if(String(url).startsWith('https://api.github.com')){calls.push((init?.method??'GET')+' '+new URL(url).pathname);return new Response('[]',{status:200,headers:{'Content-Type':'application/json'}});}return realFetch(url,init);};
+ t.after(()=>{globalThis.fetch=realFetch;});
+ const f=await fixture(t,{githubApp});
+ const owner=await f.register('owner','owner');
+ const project=(await f.request('/api/room',{action:'create',id:randomUUID(),title:'PR',description:''},owner)).data.project;
+ await f.request('/api/room',{action:'repository',project,url:'https://github.com/owner/site',revision:0},owner);
+ // A completed, shared change whose pull request does not exist yet.
+ const device=(await f.request('/api/development',{action:'device',name:'PC'},owner)).data;
+ const job=randomUUID();
+ f.app.db.prepare('INSERT INTO jobs(id,owner,device,project,action,payload,status,created,result) VALUES(?,?,?,?,?,?,?,?,?)').run(job,f.idOf('owner'),device.id,project,'submit','{}','completed',Date.now(),JSON.stringify({workflow:'pull-request',published:true,commit:'a'.repeat(40),branch:'studio/x'}));
+ const status=await f.request('/api/github-workflow?job='+job,null,owner);
+ assert.equal(status.status,200,JSON.stringify(status.data));
+ assert.equal(status.data.state,'missing');
+ assert.ok(!calls.some(c=>c.startsWith('POST')),'no write on GitHub from a GET: '+calls.join(', '));
+ // Opening stays possible, as an explicit POST.
+ await f.request('/api/github-workflow',{action:'open',job},owner);
+ assert.ok(calls.some(c=>c==='POST /repos/owner/site/pulls'));
+});

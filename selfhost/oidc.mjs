@@ -4,7 +4,7 @@ import {accountEmail,token,digest,transaction} from './store.mjs';
 import {consumeInvite} from './team-access.mjs';
 
 const fail=message=>Object.assign(new Error(message),{status:400});
-export function createOidcRoutes({db,origin,sessionCookie,user,session,readJSON,onJoin=()=>{},provider}){
+export function createOidcRoutes({db,origin,sessionCookie,sessionToken,user,session,readJSON,onJoin=()=>{},provider}){
  const p=provider===undefined?(process.env.STUDIO_CHATGPT_CLIENT_ID?{
   clientId:process.env.STUDIO_CHATGPT_CLIENT_ID,secret:process.env.STUDIO_CHATGPT_CLIENT_SECRET,
   method:process.env.STUDIO_CHATGPT_AUTH_METHOD??'none',issuer:'https://auth.openai.com',
@@ -17,6 +17,8 @@ export function createOidcRoutes({db,origin,sessionCookie,user,session,readJSON,
  db.exec(`CREATE TABLE IF NOT EXISTS oidc_attempts(hash TEXT PRIMARY KEY,browser TEXT NOT NULL,data TEXT NOT NULL,expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS oidc_identities(issuer TEXT NOT NULL,client TEXT NOT NULL,subject TEXT NOT NULL,member TEXT NOT NULL REFERENCES members(id),PRIMARY KEY(issuer,client,subject),UNIQUE(issuer,client,member));`);
  const cookie=(req,name)=>req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1);
+ // The session cookie (with its __Host- name over HTTPS) is read by the host server.
+ const sessionOf=sessionToken??(req=>sessionOf(req));
  const bindingCookie=(value,age)=>`${cookieName}=${value}; Path=/api/auth/provider; HttpOnly; SameSite=Lax; Max-Age=${age}${origin.startsWith('https:')?'; Secure':''}`;
  return async({route,method,req,res,url,send})=>{
   if(route==='/api/auth/providers'&&method==='GET'){
@@ -27,7 +29,7 @@ export function createOidcRoutes({db,origin,sessionCookie,user,session,readJSON,
    if(!p)throw fail('ChatGPT-Login ist noch nicht eingerichtet. Bitte den Studio-Zugang verwenden.');
    const v=await readJSON(req);if(v.provider!=='chatgpt'||!['login','link'].includes(v.purpose))throw fail('Ungültiger Anmeldeweg.');
    let member=null,sessionHash=null;
-   if(v.purpose==='link'){member=user(req).id;sessionHash=digest(cookie(req,sessionCookie));}
+   if(v.purpose==='link'){member=user(req).id;sessionHash=digest(sessionOf(req));}
    for(const key of ['invite','setup'])if(v[key]!=null&&(typeof v[key]!=='string'||v[key].length>100))throw fail('Ungültiger Zugangslink.');
    const state=token(),browser=token(),nonce=token(),verifier=token();
    db.prepare('DELETE FROM oidc_attempts WHERE expires<?').run(Date.now());

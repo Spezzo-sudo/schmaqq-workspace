@@ -23,12 +23,14 @@ db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(session),me,Date.now
 const app=createStudioServer({filename,origin:'http://127.0.0.1:4466',previewOrigin:'http://127.0.0.1:4467',resetMailer:null,hermesWorkers:[{owner:me,token:worker}]});
 await new Promise(r=>app.server.listen(4466,'127.0.0.1',r));await new Promise(r=>app.previewServer.listen(4467,'127.0.0.1',r));
 const host='http://127.0.0.1:4466',errors=[];
+// The app runs under a Content-Security-Policy: any blocked script, style, image or connection is a failure.
+const watch=(page,name)=>{page.on('pageerror',e=>errors.push(name+': '+e.message));page.on('console',m=>{if(/Content.Security.Policy|Refused to/i.test(m.text()))errors.push(name+': CSP: '+m.text());});};
 const post=async(route,body,token)=>{const r=await fetch(host+route,{method:'POST',headers:{Origin:host,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{Cookie:'studio_session='+session})},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(route+': '+d.error);return d;};
 const browser=await chromium.launch({...(process.env.CHROME?{executablePath:process.env.CHROME}:{}),args:['--no-sandbox']});
 async function screen(name,url,width,act=async()=>{},options={}){
  const ctx=await browser.newContext({viewport:{width,height:width>1000?900:844},...options});
  await ctx.addCookies([{name:'studio_session',value:session,url:host}]);
- const page=await ctx.newPage();page.on('pageerror',e=>errors.push(name+': '+e.message));
+ const page=await ctx.newPage();watch(page,name);
  await page.goto(host+url);await page.waitForTimeout(1200);await act(page);await page.waitForTimeout(800);
  const tapHighlight=await page.locator('button,a,input,textarea,select,summary,[role=button],[tabindex]').evaluateAll(elements=>
   elements.find(el=>getComputedStyle(el).webkitTapHighlightColor!=='rgba(0, 0, 0, 0)')?.outerHTML.split('>')[0]);
@@ -159,7 +161,7 @@ try{
  expect(await screen('projektname-lang-320','/?p='+internal,320),longTitle);
  const team=await browser.newContext({viewport:{width:390,height:844}});
  await team.addCookies([{name:'studio_session',value:session,url:host}]);
- const leadPage=await team.newPage();leadPage.on('pageerror',e=>errors.push('Projektteam: '+e.message));
+ const leadPage=await team.newPage();watch(leadPage,'Projektteam');
  await leadPage.goto(host+'/?p='+project+'&info=1');
  await leadPage.getByRole('button',{name:'+ Team erweitern',exact:true}).click();
  const dialog=leadPage.getByRole('dialog');
@@ -174,7 +176,7 @@ try{
  const inviteField=dialog.getByLabel('Einladungslink');
  await inviteField.waitFor();
  const guest=await browser.newContext({viewport:{width:390,height:844}});
- const guestPage=await guest.newPage();guestPage.on('pageerror',e=>errors.push('Einladung: '+e.message));
+ const guestPage=await guest.newPage();watch(guestPage,'Einladung');
  await guestPage.goto(await inviteField.inputValue());
  await guestPage.getByLabel('Dein Name',{exact:true}).fill('Robin Früh');
  await guestPage.locator('input[name=password]').fill(randomBytes(14).toString('hex'));

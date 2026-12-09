@@ -65,9 +65,24 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
   db,origin,mailer:configuredMailer,now:recoveryNow,trustedProxyIps
  });
  const internalMembers=new WeakMap();
- function user(req){const memberId=internalMembers.get(req);if(memberId){const member=db.prepare('SELECT * FROM members WHERE id=?').get(memberId);if(!member||isRemoved(db,member.id))throw fail(401,'Mitglied nicht mehr vorhanden.');return member;}const cookie=req.headers.cookie?.match(new RegExp('(?:^|;\\s*)'+sessionCookie+'=([\\w-]+)'))?.[1];if(!cookie)throw fail(401,'Bitte anmelden.');const m=db.prepare('SELECT members.* FROM sessions JOIN members ON member=members.id WHERE hash=? AND expires>?').get(digest(cookie),now());if(!m)throw fail(401,'Bitte erneut anmelden.');if(isRemoved(db,m.id))throw fail(401,'Dieses Konto wurde aus dem Team entfernt.');return m;}
+ // Over HTTPS the session cookie carries the __Host- prefix: only this exact host, only Secure, Path=/ (09.12.2026).
+ // The old name is still read, so nobody signed in is thrown out; the next request moves it to the new name.
+ const cookieName=secure?'__Host-'+sessionCookie:sessionCookie;
+ const cookieValue=(req,name)=>{for(const part of (req.headers.cookie??'').split(';')){const i=part.indexOf('=');if(i>0&&part.slice(0,i).trim()===name){const v=part.slice(i+1).trim();return /^[\w-]{1,200}$/.test(v)?v:undefined;}}return undefined;};
+ const sessionToken=req=>cookieValue(req,cookieName)??(secure?cookieValue(req,sessionCookie):undefined);
+ const sessionCookieHeader=(value,age)=>`${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secure?'; Secure':''}`;
+ const legacyCookieClear=secure?[`${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure`]:[];
+ const clearSessionCookies=()=>[sessionCookieHeader('',0),...legacyCookieClear];
+ function user(req){const memberId=internalMembers.get(req);if(memberId){const member=db.prepare('SELECT * FROM members WHERE id=?').get(memberId);if(!member||isRemoved(db,member.id))throw fail(401,'Mitglied nicht mehr vorhanden.');return member;}const cookie=sessionToken(req);if(!cookie)throw fail(401,'Bitte anmelden.');const m=db.prepare('SELECT members.* FROM sessions JOIN members ON member=members.id WHERE hash=? AND expires>?').get(digest(cookie),now());if(!m)throw fail(401,'Bitte erneut anmelden.');if(isRemoved(db,m.id))throw fail(401,'Dieses Konto wurde aus dem Team entfernt.');return m;}
  function device(req){const t=req.headers.authorization?.match(/^Bearer ([\w-]+)$/)?.[1];if(!t)throw fail(401,'Geräteanmeldung fehlt.');const d=db.prepare('SELECT * FROM devices WHERE hash=? AND revoked=0').get(digest(t));if(!d)throw fail(401,'Gerätezugang ungültig.');return d;}
- function session(res,member){const t=token();db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(t),member,now()+7*86400000);res.setHeader('Set-Cookie',`${sessionCookie}=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure?'; Secure':''}`);}
+ function session(res,member){const t=token();db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(t),member,now()+7*86400000);res.setHeader('Set-Cookie',[sessionCookieHeader(t,604800),...legacyCookieClear]);}
+ /** One-time move of a still valid session from the old cookie name to the __Host- name. */
+ function migrateSessionCookie(req,res){
+  if(!secure||cookieValue(req,cookieName))return;
+  const old=cookieValue(req,sessionCookie);if(!old)return;
+  const row=db.prepare('SELECT expires FROM sessions WHERE hash=? AND expires>?').get(digest(old),now());if(!row)return;
+  res.setHeader('Set-Cookie',[sessionCookieHeader(old,Math.max(1,Math.floor((row.expires-now())/1000))),...legacyCookieClear]);
+ }
  function record(author,message){db.prepare('INSERT INTO activities VALUES(?,?,?,?)').run(uuid(),author,message,now());}
  // Live signals reach only people who may see the project they are about.
  const live=createLiveEvents({canSee:(memberId,project)=>{
@@ -75,8 +90,8 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
   try{return Boolean(member&&can(db,member,project,'view'));}catch{return false;}
  }});
  const onJoin=projects=>{for(const project of projects)live.publish({type:'room',project});};
- const oidcRoute=createOidcRoutes({db,origin,sessionCookie,user,session,readJSON,onJoin,provider:demoMode?null:oidcProvider});
- const connectionRoute=createConnectionRoutes({db,origin,sessionCookie,user,provider:demoMode?null:githubProvider});
+ const oidcRoute=createOidcRoutes({db,origin,sessionCookie,sessionToken,user,session,readJSON,onJoin,provider:demoMode?null:oidcProvider});
+ const connectionRoute=createConnectionRoutes({db,origin,sessionCookie,sessionToken,user,provider:demoMode?null:githubProvider});
  // GitHub App (one per Studio): created and installed by the owner; tests pass their own instance.
  const studioGithubApp=githubApp!==undefined?githubApp:(demoMode?null:createGithubApp({db,origin,credentialsFile:path.join(path.dirname(filename),'github-app.private.json')}));
  // owner/name of a project's GitHub repository, as the server worker reaches it through the app.
@@ -85,7 +100,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
  const githubAppRoute=createGithubAppRoutes({app:studioGithubApp,db,user,sessionCookie,secure,readJSON});
  // Route modules share the host's request parsing and origin/CSRF boundary.
  const authHttpRoute=createAuthHttpRoute({
-  db,origin,sessionCookie,user,session,readJSON,parse,fail,uuid,now,loginLimiter,passwordRecovery,onJoin
+  db,origin,sessionCookie,sessionToken,clearSessionCookies,user,session,readJSON,parse,fail,uuid,now,loginLimiter,passwordRecovery,onJoin
  });
  const roomRoute=createRoomRoute({db,user,readJSON,parse,live,previewOrigin});
  const overviewRoute=createOverviewRoute({db,user,now});
@@ -184,11 +199,20 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
   ledgerDb=new DatabaseSync(path.join(path.dirname(filename),'plugin-mutations.sqlite'));
   try{plugin=createPluginHttpRoutes({db,ledgerDb,origin,clients:pluginClients,dynamic:pluginDynamicClients,fetchMetadata:pluginFetchMetadata,clientHosts:pluginClientHosts,user,readJSON,execute:executeAsMember});}catch(e){ledgerDb.close();db.close();throw e;}
  }
+ // Content-Security-Policy of the app (09.12.2026). The built app has no inline scripts or styles; React sets
+ // style attributes through the DOM, which CSP allows. The OAuth consent page sets its own, stricter policy.
+ const appContentSecurityPolicy="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com";
+ // HTTPS only, one year. includeSubDomains covers only hosts below the Studio host itself (not the separate preview host).
+ const strictTransport='max-age=31536000; includeSubDomains';
  let lastExpiry=0;
  const handleRequest=async(req,res)=>{
   // Stale jobs end on the server's clock, not only when the same runner asks again.
   if(now()-lastExpiry>15000){lastExpiry=now();try{expireStaleJobs(db,now());agentRunRoute.reportCodeRuns();transaction(db,()=>queueShowcases(db,{now:now()}));}catch(e){console.error('job expiry failed',e.message);}}
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');
+  // The app loads only its own files; forms go to Studio, and once to GitHub to create the Studio app (manifest flow).
+  res.setHeader('Content-Security-Policy',appContentSecurityPolicy);
+  if(secure)res.setHeader('Strict-Transport-Security',strictTransport);
+  migrateSessionCookie(req,res);
   const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
   try{
    const url=new URL(req.url,origin),route=url.pathname,method=req.method;
@@ -230,11 +254,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     if(method==='GET'){
      const job=parse(id,url.searchParams.get('job'));
      {const target=db.prepare('SELECT project FROM jobs WHERE id=?').get(job);if(target)requirePermission(db,member,target.project,'view');}
-     if(githubWorkflow.appMode()){
-      // Status checks finish what an earlier attempt could not: open the pull request.
-      // Merging stays an explicit step of the author or a project admin.
-      try{await githubWorkflow.perform('open',job,member);}catch{}
-     }
+     // A GET only reads (09.12.2026): opening a missing pull request is POST {action:'open'} (or happens on approval).
      send(githubWorkflow.configured(member)?await githubWorkflow.perform('refresh',job,member):{configured:false,state:'not_configured',reason:'Persönlicher Repository-Zugang noch nicht eingerichtet. Die Kontoanmeldung allein erlaubt keine Repository-Aktionen.'});return;
     }
     if(method!=='POST')throw fail(405,'Methode nicht erlaubt.');
@@ -572,6 +592,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
  const previewServer=http.createServer((req,res)=>{
   // A different origin prevents project JavaScript from reading Studio sessions.
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');
+  if(previewSecure)res.setHeader('Strict-Transport-Security','max-age=31536000');
   const requested=new URL(req.url,previewOrigin),pathname=requested.pathname;let match=pathname.match(/^\/([\w-]{40,60})\/(.*)$/);
   // "Bei uns ansehen": the project's fixed address points at its latest build of the shared state.
   const shown=pathname.match(/^\/ansehen\/([a-z0-9-]{3,90})(\/.*)?$/);
