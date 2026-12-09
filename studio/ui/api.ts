@@ -32,7 +32,9 @@ export type Overview={projects:string[];agents:Agent[];at:number;
  limits:{short:PlanWindow|null;week:PlanWindow|null;reached:boolean;at:number}|null};
 export type Chain={root:string;depth:number;used:number;limit:number;stopped:boolean;full:boolean;active:boolean};
 export type Run={id:string;owner:string;project:string;agent:string;message:string;status:'queued'|'running'|'cancelling'|'completed'|'failed'|'cancelled';
- created:number;updated:number;started?:number|null;position?:number|null;steps?:{tool:string;at:number}[];completedMessage:string|null;errorCode:string|null;chain?:Chain|null};
+ created:number;updated:number;started?:number|null;position?:number|null;steps?:{tool:string;at:number}[];completedMessage:string|null;errorCode:string|null;chain?:Chain|null;
+ /** The lead's one automatic report-back after work he handed over is done. */
+ followUp?:boolean};
 export type CatalogModel={id:string;label:string;efforts:string[];defaultEffort:string|null;context:number|null;note:string;enabled:boolean};
 export type Runs={configured:boolean;online?:boolean;connected?:boolean;models?:string[];catalog?:CatalogModel[];runs:Run[]};
 export type Contract={kind:'general'|'code';criteria:string;requiresReview:boolean;blocked:string;cancelled:boolean;revision:number};

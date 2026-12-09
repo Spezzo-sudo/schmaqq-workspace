@@ -56,11 +56,13 @@ export function duration(ms:number){const s=Math.max(1,Math.round(ms/1000));retu
  */
 export function runLine(run:Run,name:string,now:number,online=true,connected=true):{tone:'wait'|'work'|'fail'|'stop';text:string;stop:boolean;retry:boolean;connect?:boolean}|null{
  if(run.status==='queued'&&!connected)return {tone:'wait',text:`${name} wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).`,stop:true,retry:false,connect:true};
- if(run.status==='queued')return {tone:'wait',text:!online?`${name} wartet, der KI-Zugang ist gerade nicht erreichbar`:(run.position??1)>1?`${name} wartet (Platz ${run.position})`:`${name} fängt gleich an`,stop:true,retry:false};
+ if(run.status==='queued')return {tone:'wait',text:!online?`${name} wartet, der KI-Zugang ist gerade nicht erreichbar`:(run.position??1)>1?`${name} wartet (Platz ${run.position})`:run.followUp?`${name} meldet sich zurück`:`${name} fängt gleich an`,stop:true,retry:false};
+ // The lead's report-back after a colleague finished: one plain line instead of the step (09.12.2026).
+ if(run.status==='running'&&run.followUp)return {tone:'work',text:`${name} meldet sich zurück · ${duration(now-(run.started??run.created))}`,stop:true,retry:false};
  if(run.status==='running'){const last=run.steps?.at(-1)?.tool;return {tone:'work',text:`${name} ${last&&steps[last]?steps[last]:'denkt nach'} · ${duration(now-(run.started??run.created))}`,stop:true,retry:false};}
  if(run.status==='cancelling')return {tone:'work',text:`${name} hört auf …`,stop:false,retry:false};
- if(run.status==='cancelled')return {tone:'stop',text:`${name} wurde gestoppt.`,stop:false,retry:true};
- if(run.status==='failed')return {tone:'fail',text:`${name} hat nicht geantwortet. `+(failures[run.errorCode??'']??'Dabei ist ein Fehler passiert.'),stop:false,retry:true};
+ if(run.status==='cancelled')return {tone:'stop',text:`${name} wurde gestoppt.`,stop:false,retry:!run.followUp};
+ if(run.status==='failed')return {tone:'fail',text:`${name} hat nicht geantwortet. `+(failures[run.errorCode??'']??'Dabei ist ein Fehler passiert.'),stop:false,retry:!run.followUp};
  return null;
 }
 

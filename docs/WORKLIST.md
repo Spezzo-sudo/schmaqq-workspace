@@ -30,7 +30,7 @@ neuen Funktionen dazu. Jede Phase ist ein eigenes Paket: prüfen (`node selfhost
 - ☐ B Echter Durchlauf mit Klimafinder. Braucht: Marco verbindet „ChatGPT fürs Programmieren“.
 - ◐ F1 Vorschau als eigener Benutzer (Sicherheitslücke). F2–F5 danach: zwei Arbeitsplätze mit eigenem Benutzer, Runner mit mehreren Aufträgen, gerechte Verteilung (ein Auftrag pro Projekt, höchstens 2), Umschalten zuletzt.
 - ✅ C Einrichten in einem Rutsch (Checkliste), allein im Projekt selbst freigeben, Freigeben übernimmt gleich mit.
-- ☐ E Herr Grau meldet sich nach Kollege und Prüfung einmal automatisch zurück und schlägt den nächsten Schritt vor.
+- ✅ E Herr Grau meldet sich nach Kollege und Prüfung einmal automatisch zurück und schlägt den nächsten Schritt vor.
 - ☐ D Eine ChatGPT-Anmeldung: Schlüssel nur beim Programmier-Werkzeug, Chat bekommt kurzlebigen Zugang (vorher mit Probeschlüssel prüfen).
 
 ## Phase 3 – Oberfläche schlanker
