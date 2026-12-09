@@ -17,6 +17,9 @@ test('a run is one honest line: waiting, working with its last real step, failed
  const working=runLine({...base,status:'running',started:0,steps:[{tool:'code.change',at:1}]},'Otto',65000);
  assert.deepEqual([working.tone,working.text,working.stop],['work','Otto ändert den Code · 1 min 5 s',true]);
  assert.equal(runLine({...base,status:'running',started:0,steps:[{tool:'web.read',at:1}]},'Eule',3000).text,'Eule liest eine Webseite · 3 s');
+ // The lead's automatic report-back after a hand-over reads as such, waiting and working (09.12.2026).
+ assert.equal(runLine({...base,status:'queued',position:1,followUp:true},'Herr Grau',0).text,'Herr Grau meldet sich zurück');
+ assert.equal(runLine({...base,status:'running',started:0,followUp:true,steps:[{tool:'task.propose',at:1}]},'Herr Grau',2000).text,'Herr Grau meldet sich zurück · 2 s');
  const failed=runLine({...base,status:'failed',errorCode:'quota-exceeded'},'Otto',0);
  assert.deepEqual([failed.tone,failed.retry],['fail',true]);assert.match(failed.text,/Kontingent/);
  assert.equal(runLine({...base,status:'cancelled'},'Otto',0).text,'Otto wurde gestoppt.');
