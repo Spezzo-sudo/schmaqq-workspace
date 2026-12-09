@@ -13,7 +13,7 @@ import {runCodex} from './codex-run.mjs';
 import {sourceRevision,stableSource} from './source-revision.mjs';
 import {managedProjects,connectManagedProject,applyProjectSettings} from './managed-projects.mjs';
 import {githubRepository} from './github-import.mjs';
-import {safeGitConfig,trustedCopyGit} from './git-safety.mjs';
+import {safeGitConfig,trustedCopyGit,assertNoNestedRepository,gitlinks,GITLINK_REFUSED} from './git-safety.mjs';
 export {command} from './process.mjs';
 /** Git access with a GitHub App token on the server worker. The token reaches only the runner's own
  * Git commands through the environment (not argv, not repository config, never project code), and
@@ -34,8 +34,23 @@ export class LocalRunner{
   this.config.projects=applyProjectSettings(this.state,{...managedProjects(this.state),...this.config.projects});
  }
  async git(repo,...args){
-  const copy=this.copyGit(repo);
-  return this.execute(['git',...copy.args,...args],repo,copy.env||this.gitEnv?{env:{...(this.gitEnv??process.env),...copy.env}}:{});
+  const copy=this.copyGit(repo),options=copy.env||this.gitEnv?{env:{...(this.gitEnv??process.env),...copy.env}}:{};
+  const run=list=>this.execute(['git',...copy.args,...list],repo,options);
+  if(!copy.guard)return run(args);
+  // Server worker on a job copy: no embedded repositories, never look into submodules (review, 09.12.2026).
+  const cmd=args[0];
+  if(cmd==='add')assertNoNestedRepository(copy.workTree);
+  if(['status','diff','commit','merge'].includes(cmd))await this.refuseGitlinks(repo,copy,options);
+  const output=await run(['status','diff'].includes(cmd)?[cmd,'--ignore-submodules=all',...args.slice(1)]:args);
+  if(cmd==='add')await this.refuseGitlinks(repo,copy,options,true);
+  return output;
+ }
+ /** Any submodule entry in the copy's index stops the job; right after an add it is taken out of the index again. */
+ async refuseGitlinks(repo,copy,options,unstage=false){
+  const found=gitlinks(await command(['git',...copy.args,'ls-files','-s','-z'],repo,{signal:this.control?.signal,timeout:60000,...options}));
+  if(!found.length)return;
+  if(unstage)await command(['git',...copy.args,'update-index','--force-remove','--',...found.slice(0,50)],repo,{timeout:60000,...options}).catch(()=>{});
+  throw new Error(GITLINK_REFUSED);
  }
  /** Git on a job copy never trusts the copy's own `.git` (see git-safety.mjs). Other directories (the project's own
   * repository, the runner state) are the worker's and keep the plain hook-free call. On the server worker, Git also
@@ -47,7 +62,7 @@ export class LocalRunner{
   const {gitDir,workTree}=trustedCopyGit(dir,repositories);
   const server=Boolean(this.config.launcher);
   return {args:[`--git-dir=${gitDir}`,`--work-tree=${workTree}`,...safeGitConfig(noHooks),...(server?this.gitIdentity():[])],
-   env:server?{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}:undefined};
+   env:server?{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}:undefined,guard:server,workTree};
  }
  gitIdentity(){
   // Read once from the worker's own global settings (trusted), with the runner state as working directory.

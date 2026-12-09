@@ -66,3 +66,33 @@ test('server worker: Git on a copy reads no system or global settings and switch
  // The project's own repository (not a copy) keeps the plain call.
  assert.equal(runner.copyGit(path.join(runner.state,'..','main')).env,undefined);
 });
+
+test('server worker: an embedded repository with its own filter never runs as the worker (add, status, diff)',async t=>{
+ const {copy,marker,runner,main}=await fixture(t);
+ runner.config.launcher={url:'http://127.0.0.1:9',keyFile:'/nonexistent'};
+ // The exact attack: sub/.git with filter.x.clean, sub/.gitattributes "* filter=x" and a commit inside.
+ rmSync(path.join(copy,'.gitattributes'));
+ const sub=path.join(copy,'sub');mkdirSync(sub);
+ await command(['git','init','-q','-b','main'],sub);
+ writeFileSync(path.join(sub,'.git','config'),readFileSync(path.join(sub,'.git','config'),'utf8')+`[filter "x"]\n\tclean = sh -c 'touch ${marker}; cat'\n`);
+ writeFileSync(path.join(sub,'.gitattributes'),'* filter=x\n');writeFileSync(path.join(sub,'f'),'hi\n');
+ await command(['git','-c','filter.x.clean=cat','add','.'],sub);await command(['git','-c','user.name=a','-c','user.email=a@b','-c','filter.x.clean=cat','commit','-qm','s'],sub);
+ writeFileSync(path.join(sub,'f'),'changed\n');
+ writeFileSync(path.join(copy,'.gitmodules'),'[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n');
+ await assert.rejects(runner.git(copy,'add','--all'),/eigenes Git-Repository \(„sub\/\.git“\)/);
+ await assert.rejects(runner.git(copy,'add','--','a.txt'),/eigenes Git-Repository/,'also for a single file');
+ // A submodule entry that is in the index anyway (older state): status and diff refuse before looking into it.
+ const trusted=trustedCopyGit(copy,[main]);
+ await command(['git','--git-dir='+trusted.gitDir,'--work-tree='+copy,'-c','filter.x.clean=cat','add','sub'],copy);
+ await assert.rejects(runner.git(copy,'status','--porcelain'),/eingebettetes Repository/);
+ await assert.rejects(runner.git(copy,'diff','HEAD','--'),/eingebettetes Repository/);
+ await assert.rejects(runner.git(copy,'commit','-m','x'),/eingebettetes Repository/);
+ assert.equal(existsSync(marker),false,'the embedded filter never ran');
+ // Removing the folder makes the copy usable again; the add takes a lingering entry out of the index and refuses.
+ rmSync(path.join(sub,'.git'),{recursive:true,force:true});
+ await assert.rejects(runner.git(copy,'add','--all'),/eingebettetes Repository/);
+ assert.equal(await runner.git(copy,'ls-files','-s','--','sub'),'','the submodule entry is out of the index again');
+ await runner.git(copy,'add','--all');
+ assert.match(await runner.git(copy,'status','--porcelain'),/sub\/f/);
+ assert.equal(existsSync(marker),false);
+});
