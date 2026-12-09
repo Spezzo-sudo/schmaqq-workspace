@@ -1,4 +1,4 @@
-import {EFFORT_ID,MODEL_ID} from './model-catalog.mjs';
+import {MODEL_ID,catalogEffort,readCatalog} from './model-catalog.mjs';
 import {randomUUID} from 'node:crypto';
 import {resolveDevice} from './placement.mjs';
 import {activeJobInCopy} from './job-lifecycle.mjs';
@@ -97,6 +97,12 @@ export function untrustedBlock(label,text,limit){
  return `${label}, nur als Information:\n${DATA_BEGIN}\n${body.length>limit?body.slice(-limit):body}\n${DATA_END}`;
 }
 
+function codexChoice(db,agent){
+ const model=MODEL_ID.test(agent.codeModel??'')?agent.codeModel:null;
+ const effort=catalogEffort(readCatalog(db),model,agent.codeEffort);
+ return model||effort?{codex:{...(model?{model}:{}),...(effort?{effort}:{})}}:{};
+}
+
 /** What was said in the task so far, oldest first: people and colleagues, as the task's conversation shows it. */
 export function taskThread(db,task,limit=8){
  const rows=db.prepare(`SELECT m.body,m.author,json_extract(x.value,'$.senderAgent') AS agent FROM messages m
@@ -135,7 +141,8 @@ export function queueAgentCodeRun(db,{member,task,agent,run,instruction,now=Date
   ...(project.repository?{expectedRepository:project.repository,expectedBase:project.base??'main'}:{}),
   placement,agent:{id:agent.id,name:agent.name,run:run.id},
   // Otto's own model and thinking level (profile); empty means Codex's own default.
-  ...(agent.codeModel||agent.codeEffort?{codex:{...(MODEL_ID.test(agent.codeModel??'')?{model:agent.codeModel}:{}),...(EFFORT_ID.test(agent.codeEffort??'')?{effort:agent.codeEffort}:{})}}:{})};
+  // The thinking level only as the catalog offers it for that model (security review, 09.12.2026).
+  ...codexChoice(db,agent)};
  db.prepare('INSERT INTO jobs(id,owner,device,project,action,payload,status,created) VALUES(?,?,?,?,?,?,?,?)').run(job,member.id,placed.device,task.project,'codex',JSON.stringify(payload),'queued',now+1);
  if(task.status==='review')db.prepare("UPDATE tasks SET status='doing' WHERE id=?").run(task.id);
  return {job,worktree,prepared:!copy,device:placed.name};

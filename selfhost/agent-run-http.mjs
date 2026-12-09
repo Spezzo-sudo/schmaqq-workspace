@@ -8,7 +8,7 @@ import { ensureChatSchema, inheritScope, isShared, privateScope } from './chat-s
 import { codeReadiness, codeRunBlocker, queueAgentCodeRun } from './agent-code.mjs';
 import { readWebPage, WEB_URL_LIMITS } from './web-read.mjs';
 import { latestGeneralResult, storeMetadata, taskContract } from './team-model.mjs';
-import { EFFORT_ID, MODEL_ID, readCatalog, writeCatalog } from './model-catalog.mjs';
+import { MODEL_ID, catalogEffort, readCatalog, writeCatalog } from './model-catalog.mjs';
 import { briefingOf, canCode, canLead, canResearch, canReview, HIRABLE, jobKey, jobOf, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
 
 // Agent runs: a person asks an agent of the project, and the worker bound to THAT person produces the
@@ -233,7 +233,8 @@ export function agentEffort(setting = process.env.STUDIO_AGENT_EFFORT) {
 export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], live = null, models = agentModels(), effort = agentEffort() }) {
   // Every agent has its own model and thinking level; the lists are suggestions, only the spelling is checked.
   const modelFor = agent => (MODEL_ID.test(agent.model ?? '') ? agent.model : models[0]);
-  const effortFor = agent => (EFFORT_ID.test(agent.effort ?? '') ? agent.effort : effort);
+  // The thinking level only as the model catalog offers it for this agent's model; otherwise Studio's default.
+  const effortFor = agent => catalogEffort(readCatalog(db), modelFor(agent), agent.effort) ?? effort;
   const registered = validWorkers(workers);
   // Agents are switched on by binding a worker to a person. Until then nothing is stored and nothing runs.
   const enabled = registered.length > 0;
