@@ -888,6 +888,10 @@ test('briefing: every job gets a fixed briefing (delivers, never, done), the rul
  assert.match(back,/Dein Kollege ist fertig\. Sag der Person in höchstens drei Sätzen[\s\S]*Wiederhole das Ergebnis nicht\./);
  assert.ok(!jobPrompt({place:'task',profile:{name:'Herr Grau'},prompt:'x',context:''}).includes('Dein Kollege ist fertig'),'only in the report-back');
  assert.match(briefingOf({role:'researcher'}).never,/erfindest keine/);
+ // Asked by another agent in a code task: he is told that the person starts the change (09.12.2026).
+ const waits=jobPrompt({place:'task',codeWaits:true,profile:{name:'Otto',role:'developer'},prompt:'x',context:''});
+ assert.match(waits,/Code änderst du deshalb jetzt nicht\.[\s\S]*„Otto beauftragen“/);
+ assert.ok(!jobPrompt({place:'task',profile:{name:'Otto'},prompt:'x',context:''}).includes('beauftragen“ in der Aufgabe'));
 });
 
 test('briefing: in a task the agent reads up to 40 messages of that task, longer ones too',async()=>{
@@ -994,10 +998,27 @@ test('report-back: in a code task only after the reviewer\'s verdict, once, whic
   return (await f.post('/api/runner/poll',{},{token:devToken})).data.job;
  };
  const report=code=>f.post('/api/runner/report',{id:code.id,lease:code.lease,ok:true,result:{output:'Erledigt.',status:' M a.txt',diff,branch:'x'}},{token:devToken});
+ // The lead hands the task to Otto (agent.ask): Otto answers, but changes no code on an agent's word (09.12.2026).
+ // The task names him; the person's click "Otto beauftragen" starts the change, still as the lead's hand-over.
+ const handed=async(topic,question)=>{
+  await askVia(topic,'Otto',question);
+  const asked=await claim();assert.equal(asked.agent,otto);
+  assert.ok(!asked.toolPolicy.allowed.includes('code.change'),'asked by the lead: no code change');
+  assert.equal(asked.codeWaits,true,'he is told that the person starts the change');
+  await finish(asked,'Ich würde a.txt ändern.');
+  assert.equal(await claim(),null,'his answer alone is not the end of the work: no report-back yet');
+  assert.equal((await f.get('/api/collaboration/task?id='+topic,{cookie:alice.cookie})).data.task.intended,otto,'the task offers "Otto beauftragen"');
+  const id=randomUUID();
+  await f.post('/api/room',{action:'message',id,project,topicTask:topic,body:'@Otto bitte übernimm diese Aufgabe.'},{cookie:alice.cookie});
+  await f.post('/api/agent-runs',{project,agent:otto,message:id},{cookie:alice.cookie});
+  const o=await claim();assert.equal(o.agent,otto);
+  assert.ok(o.toolPolicy.allowed.includes('code.change'),'started by the person\'s click: he may change code');
+  assert.equal(o.codeWaits,undefined);
+  return o;
+ };
  // Without a reviewer: Otto answers first, the report comes later; the report ends the work.
  const one=await task('Eins','code');
- await askVia(one,'Otto','Ändere a.txt.');
- let o=await claim();assert.equal(o.agent,otto);
+ let o=await handed(one,'Ändere a.txt.');
  assert.equal((await call(o,'code.change',{instruction:'Ändere a.txt.'})).status,200);
  await finish(o,'Ich lege los.');
  assert.equal(await claim(),null,'his answer is not the end of the work: the code run is still open');
@@ -1010,8 +1031,7 @@ test('report-back: in a code task only after the reviewer\'s verdict, once, whic
  assert.equal(await claim(),null,'reported once, reported back once');
  // Reverse order: the code run is reported while Otto still answers; his answer ends the work.
  const two=await task('Zwei','code');
- await askVia(two,'Otto','Ändere a.txt noch mal.');
- o=await claim();
+ o=await handed(two,'Ändere a.txt noch mal.');
  assert.equal((await call(o,'code.change',{instruction:'Noch mal.'})).status,200);
  code=await codeRun();
  await report(code);
@@ -1021,20 +1041,21 @@ test('report-back: in a code task only after the reviewer\'s verdict, once, whic
  await finish(back,'Fertig, bitte anschauen.');
  assert.equal(await claim(),null);
  assert.equal((await followUps()).length,2,'one report-back per hand-over, however both ends arrive');
- // With a reviewer: not after the code report, only after the verdict.
+ // With a reviewer: not after the code report, only after the verdict. The reviewer never changes code himself.
  const kern=await hire('Frau Kern','reviewer');
  const three=await task('Drei','code');
- await askVia(three,'Otto','Ändere a.txt ein drittes Mal.');
- o=await claim();
+ o=await handed(three,'Ändere a.txt ein drittes Mal.');
  assert.equal((await call(o,'code.change',{instruction:'Drittes Mal.'})).status,200);
  await finish(o,'Ich lege los.');
  code=await codeRun();
  await report(code);
  const review=await claim();
  assert.equal(review.agent,kern,'the reviewer comes next, not the lead');assert.equal(review.followUp,undefined);
+ assert.ok(!review.toolPolicy.allowed.includes('code.change'),'the automatic reviewer does not change code');
  const verdict=await finish(review,'Passt, gerne freigeben.');
  back=await claim();
  assert.deepEqual([back.agent,back.followUp,back.prompt,back.replyTo],[lead.id,true,'Passt, gerne freigeben.',verdict.message]);
+ assert.ok(!back.toolPolicy.allowed.includes('code.change'),'nor does the report-back');
  await finish(back,'Frau Kern sagt: passt. Gib es frei.');
  assert.equal(await claim(),null);
  assert.equal((await followUps()).length,3);

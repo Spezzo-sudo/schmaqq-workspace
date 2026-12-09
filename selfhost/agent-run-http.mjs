@@ -432,6 +432,12 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
    * Tools are granted per run at claim time: only to agents explicitly allowed to plan tasks, asked by a
    * person who may develop. The lead additionally gets the planning tool.
    */
+  function codeWaitsForPerson(member, agent, run, topic, policy) {
+    if (!topic || !canCode(agent) || policy.allowed.includes('code.change') || chainOf(run.id).depth === 0) return false;
+    const task = db.prepare('SELECT * FROM tasks WHERE id=?').get(topic);
+    return Boolean(task) && !codeRunBlocker(db, { member, task, agent });
+  }
+
   function policyFor(member, agent, project, run, topic) {
     const develops = can(db, member, project, 'develop');
     const mayPlan = plans(agent) && develops;
@@ -440,8 +446,10 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const mayAsk = develops && Boolean(topic) && depth === 0 && canLead(agent) && team.some(a => a.id !== agent.id);
     const mayHire = develops && depth === 0 && canLead(agent) && team.length < TEAM_LIMIT;
     const task = topic ? db.prepare('SELECT * FROM tasks WHERE id=?').get(topic) : null;
-    // A developer the lead asked (one level down) still does the work; he just does not pass it on.
-    const mayCode = Boolean(task) && depth <= 1 && !codeRunBlocker(db, { member, task, agent });
+    // Code changes only after a person's click (security review, 09.12.2026): only in a run a person started directly for
+    // this agent (asked him, "<Name> beauftragen", accepted a hand-over or plan). Never when another agent asked him
+    // (agent.ask), never as the automatic reviewer or a report-back: those answer, and the task offers "<Name> beauftragen".
+    const mayCode = Boolean(task) && depth === 0 && !codeRunBlocker(db, { member, task, agent });
     const mayReview = Boolean(task) && canReview(agent);
     const special = { 'agent.ask': mayAsk, 'code.change': mayCode, 'web.read': canResearch(agent), 'change.read': mayReview, 'team.hire': mayHire };
     // The lead's report-back after a hand-over only reads and proposes: no asking, no hiring, no code (owner, 09.12.2026).
@@ -532,6 +540,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         history: marked ?? dialogue(run, source, topic),
         place: privateScope(db, source.id) ? 'direct' : marked ? 'marked' : topic ? 'task' : 'group',
         ...(chainOf(run.id).followUp ? { followUp: true } : {}),
+        // A developer asked by another agent in a code task: he answers, the person starts the change with one click.
+        ...(codeWaitsForPerson(member, agent, run, topic, toolPolicy) ? { codeWaits: true } : {}),
         team: agentsFor(db, run.project).filter(a => a.active !== false).map(a => ({ name: a.name, role: a.role, lead: a.lead === true, job: jobOf(a) })).slice(0, 20),
         profile: {
           name: agent.name, role: agent.role, purpose: agent.purpose,
@@ -830,6 +840,10 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     }));
     store.insertRun({ id: next, owner: run.owner, project: run.project, agent: target.id, source_message: messageId, model: modelFor(target), status: 'queued', created: now });
     metaPut('room:v1:chain:' + next, { root, depth: 1, from: run.id });
+    // A developer asked in a code task does not change code on an agent's word: he answers, and the task names him, so the
+    // person starts the change with one click ("<Name> beauftragen").
+    const row = db.prepare('SELECT * FROM tasks WHERE id=?').get(topic);
+    if (row && canCode(target) && taskContract(db, row).kind === 'code') metaPut('room:v1:task-who:' + topic, { agent: target.id, at: now });
     metaPut('room:v1:chain-state:' + root, { ...state, handedBy: agent.id });
     return { asked: target.name, status: 'queued', note: 'Die Antwort erscheint im Gespräch der Aufgabe, für alle lesbar.' };
   }
