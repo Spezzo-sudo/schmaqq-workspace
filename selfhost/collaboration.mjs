@@ -7,7 +7,7 @@ import {listWorkspaces} from './workspaces.mjs';
 import {reviewState,droppedApprovals} from './reviews.mjs';
 import {requirePermission,can} from './project-roles.mjs';
 import {changeOverview} from './change-overview.mjs';
-import {codeReadiness} from './agent-code.mjs';
+import {codeChecks} from './agent-code.mjs';
 import {taskView,assertTaskStatus,teamEvent,taskContract,invalidateTaskResult,storeMetadata,metadata} from './team-model.mjs';
 
 const id=z.string().regex(/^[\w-]{1,100}$/);
@@ -125,9 +125,10 @@ export async function collaborationRoute({route,method,req,url,db,user,send,read
   const activeJobs=db.prepare(`SELECT j.id,j.action,j.status,m.name AS ownerName FROM jobs j JOIN members m ON m.id=j.owner WHERE j.status IN ('queued','running','cancelling') AND (json_extract(j.payload,'$.worktree') IN (SELECT job FROM workspaces WHERE task=?) OR (j.action='integrate' AND json_extract(j.payload,'$.reviewJob') IN (SELECT r.id FROM jobs r JOIN workspaces w ON w.job=json_extract(r.payload,'$.worktree') WHERE w.task=?))) AND j.action NOT IN ('files','read-file','save-file') ORDER BY j.created`).all(task.id,task.id);
   // A queued job of this task may wait behind someone else's work on the same Werkstatt.
   for(const j of activeJobs)if(j.status==='queued'){const ahead=db.prepare("SELECT m.name FROM jobs o JOIN members m ON m.id=o.owner WHERE o.device=(SELECT device FROM jobs WHERE id=?) AND o.status IN ('running','cancelling') AND o.id<>? LIMIT 1").get(j.id,j.id);if(ahead)j.behind=ahead.name;}
-  // Code tasks: can an agent change code for this person right now, or which setup step comes first (server-checked).
+  // Code tasks: the checklist "Bereit zum Bauen" for this person (code, working place, ChatGPT for coding) and the first
+  // open step (server-checked). Only for people who may develop, and only for an open task nobody else holds.
   const coding=taskContract(db,task).kind==='code'&&task.status!=='done'&&(!task.assignee||task.assignee===member.id)&&can(db,member,task.project,'develop')
-   ?{setup:codeReadiness(db,{member,project:task.project,task:task.id})}:null;
+   ?codeChecks(db,{member,project:task.project,task:task.id}):null;
   send({task:taskView(db,task),coding,brief,reviews,activeJobs,usage:codeUsage(db,task.id),...taskJobState(db,task.id),source,changes:changeOverview(db,workspaces),comments:db.prepare('SELECT c.id,c.author,m.name AS authorName,c.body,c.created FROM task_comments c JOIN members m ON m.id=c.author WHERE c.task=? ORDER BY c.created,c.rowid').all(task.id),thread:taskThread(db,task.id,member),workspaces:workspaces.map(w=>({...w,changed:copyHasChange(db,w.id),behind:copyBehind(db,w.id)}))});return true;
  }
  if(route!=='/api/collaboration/task'||method!=='POST')throw fail(405,'Methode nicht erlaubt.');

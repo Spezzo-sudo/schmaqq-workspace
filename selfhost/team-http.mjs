@@ -55,7 +55,9 @@ export function createTeamRoute({db,user,readJSON,parse}){
   const v=parse(actions,await readJSON(req));
   if(v.action!=='read'){
    const project=v.project??db.prepare('SELECT project FROM tasks WHERE id=?').get(v.task)?.project;
-   if(project)requirePermission(db,member,project,v.action==='vote'?'review':['live','project'].includes(v.action)?'admin':'develop');
+   // Approving needs the review role; the author approves their own result only while selfApproval allows it (checked below).
+   const ownVote=v.action==='vote'&&project&&latestGeneralResult(db,{id:v.task})?.owner===member.id&&selfApproval(db,member.id,project);
+   if(project)requirePermission(db,member,project,v.action==='vote'?(ownVote?'develop':'review'):['live','project'].includes(v.action)?'admin':'develop');
   }
   transaction(db,()=>{
    if(v.action==='read'){
@@ -165,7 +167,7 @@ export function createTeamRoute({db,user,readJSON,parse}){
     db.prepare('UPDATE tasks SET assignee=COALESCE(assignee,?),status=? WHERE id=?').run(member.id,contract.requiresReview?'review':'doing',task.id);
    }else if(v.action==='vote'){
     const result=latestGeneralResult(db,task);if(!result||result.id!==v.result||result.contractRevision!==contract.revision)throw teamError(409,'Ergebnisfassung inzwischen geändert. Bitte neu laden.');
-    if(result.owner===member.id&&!selfApproval(db,member.id,task.project))throw teamError(403,'Eigene Ergebnisse können nicht unabhängig freigegeben werden.');
+    if(result.owner===member.id&&!selfApproval(db,member.id,task.project))throw teamError(403,'Eigene Ergebnisse gibt eine zweite Person frei.');
     if(v.decision==='changes'&&!v.body)throw teamError(400,'Bitte die gewünschten Änderungen beschreiben.');
     const votes=[...(result.votes??[]),{reviewer:member.id,decision:v.decision,body:v.body,created:Date.now()}];
     // Same rule as for code: each person's latest decision counts; an open change request blocks

@@ -10,6 +10,7 @@ import {hiddenPractice} from './practice.mjs';
  * - Permissions: view (read), talk (write and ask agents), develop (tasks, files, jobs, submit), review ("Passt"/"Ändern"),
  *   admin (roles, review rule, project settings, take over changes).
  * - review:'admin-alone' lets an admin approve their own change. Default for new projects: 'second'.
+ * - Alone in the project (nobody else may approve): the author or project lead approves their own change under either rule.
  */
 export const roleNames=Object.freeze(['admin','developer','reviewer','viewer']);
 export const participantRoles=Object.freeze(['developer','reviewer']);
@@ -28,11 +29,29 @@ export function can(db,member,project,permission){return rolesOf(db,member,proje
 const messages={view:'Du bist in diesem Projekt nicht dabei.',talk:'Deine Rolle erlaubt es nicht, hier zu schreiben.',develop:'Deine Rolle erlaubt es nicht, hier etwas zu ändern.',review:'Deine Rolle erlaubt es nicht, hier etwas freizugeben.',admin:'Das darf nur die Projektleitung.'};
 export function requirePermission(db,member,project,permission){if(!can(db,member,project,permission))throw teamError(403,messages[permission]);}
 export function reviewRule(db,project){return projectRoles(db,project)?.review==='admin-alone'?'admin-alone':'second';}
-/** May this person approve their own change in this project? Only an admin, only with the rule 'admin-alone'. */
+/** Active people in the project, other than memberId, who may approve (project lead or reviewer). Viewers, developer-only
+ * members and removed accounts do not count. */
+export function otherApprovers(db,memberId,project){
+ return db.prepare('SELECT id,role,name FROM members').all().filter(p=>p.id!==memberId&&can(db,p,project,'review'));
+}
+/** Nobody else in the project may approve: the person is "alone" (evaluated at the moment of asking). */
+export function aloneInProject(db,memberId,project){return otherApprovers(db,memberId,project).length===0;}
+/**
+ * May this person approve their own change in this project, at this moment?
+ * - the project lead with the rule 'admin-alone', or
+ * - the author or project lead when nobody else in the project may approve ("allein im Projekt"), whatever the rule.
+ * Checked again at take-over: once a second approver joins, an own approval no longer counts.
+ */
 export function selfApproval(db,memberId,project){
- if(reviewRule(db,project)!=='admin-alone')return false;
+ if(!memberId||!project)return false;
  const member=db.prepare('SELECT id,role FROM members WHERE id=?').get(memberId);
- return can(db,member,project,'admin');
+ if(!member||!can(db,member,project,'develop'))return false;
+ if(reviewRule(db,project)==='admin-alone'&&can(db,member,project,'admin'))return true;
+ return aloneInProject(db,memberId,project);
+}
+/** May `member` approve the change or result of `owner` now? Others need the review role; the author needs selfApproval. */
+export function mayApprove(db,member,project,owner){
+ return member.id===owner?selfApproval(db,member.id,project):can(db,member,project,'review');
 }
 /** Capture access to projects created before membership was explicitly selected. */
 export function preserveProjectRoles(db,{seedProjects=false}={}){

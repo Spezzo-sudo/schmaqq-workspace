@@ -1,7 +1,7 @@
 import http from 'node:http';
 import {isRemoved} from './team-access.mjs';
 import {teamDevices} from './team-workshop.mjs';
-import {requirePermission,selfApproval,can,projectRoles,setRoles,setReviewRule,reviewRule,rolesOf,roleNames,preserveProjectRoles} from './project-roles.mjs';
+import {requirePermission,selfApproval,aloneInProject,can,projectRoles,setRoles,setReviewRule,reviewRule,rolesOf,roleNames,preserveProjectRoles} from './project-roles.mjs';
 import {expireStaleJobs,activeJobInCopy,HEARTBEAT_LIMIT_MS,lostText} from './job-lifecycle.mjs';
 import {Readable} from 'node:stream';
 import {DatabaseSync} from 'node:sqlite';
@@ -98,6 +98,67 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
  const teamRoute=createTeamRoute({db,user,readJSON,parse});
  const practiceRoute=createPracticeRoute({db,user,readJSON,parse});
  const githubWorkflow=createGithubWorkflow({db,tokens:demoMode?{}:githubMemberTokens(process.env.STUDIO_GITHUB_MEMBER_TOKENS),app:studioGithubApp});
+
+ // A reason a person may read: our own short German messages, never internal details (paths, tokens, stack traces).
+ const plainReason=(e,fallback)=>e?.status&&e.status<500&&typeof e.message==='string'?e.message:fallback;
+ const integrated=sourceId=>!!db.prepare("SELECT 1 FROM jobs WHERE action='integrate' AND status='completed' AND json_extract(payload,'$.reviewJob')=?").get(sourceId)||JSON.parse(db.prepare('SELECT result FROM jobs WHERE id=?').get(sourceId)?.result??'{}').githubMerged===true;
+ /** The checks of every take-over ("Übernehmen"), on its own or together with the approval ("Freigeben und übernehmen"). */
+ function integrationSource(m,project,sourceId){
+  const source=db.prepare("SELECT * FROM jobs WHERE id=? AND project=? AND action='submit' AND status='completed'").get(sourceId,project);if(!source)throw fail(400,'Ein erfolgreich eingereichter Stand wird benötigt.');
+  const result=JSON.parse(source.result);
+  if(reviewState(db,source)!=='approved'){
+   // The author approved alone, and since then someone joined who may approve: now that second person decides.
+   const own=db.prepare("SELECT 1 FROM code_reviews WHERE job=? AND commit_sha=? AND reviewer=? AND decision='approved'").get(source.id,result.commit??'',source.owner);
+   throw fail(409,own&&!selfApproval(db,source.owner,project)?'Inzwischen ist jemand im Projekt, der freigeben darf. Diese zweite Person gibt genau diesen Stand jetzt frei.':'Die zweite Person muss genau diesen eingereichten Stand zuerst freigeben.');
+  }
+  if(source.owner!==m.id&&!can(db,m,project,'admin'))throw fail(403,'Übernehmen darf der Autor oder der Projekt-Admin.');
+  requirePermission(db,m,project,'develop');
+  const linked=db.prepare("SELECT t.* FROM tasks t JOIN workspaces w ON w.task=t.id WHERE w.job=json_extract(?,'$.worktree')").get(source.payload);
+  if(linked){const current=completion(db,linked).result;if(!current||current.id!==source.id||current.changedAfter||current.contractRevision!==taskContract(db,linked).revision)throw fail(409,'Der Prüfstand ist nicht mehr aktuell. Erneut einreichen und prüfen lassen.');}
+  if(!/^[a-f0-9]{40,64}$/.test(result.commit)||!/^studio\/[\w-]+$/.test(result.branch))throw fail(400,'Ungültiger Git-Stand.');
+  if(integrated(source.id))throw fail(409,'Diese Änderung ist schon übernommen.');
+  return {source,result};
+ }
+ /**
+  * Take a just approved change over, in the same request as the approval. The approval is already stored; whatever
+  * fails here keeps it, and the reason waits at the task ("Nochmal übernehmen"). Never merges twice.
+  */
+ async function takeOver(m,job,{live,device}){
+  if(integrated(job.id))return {state:'done'};
+  const running=db.prepare("SELECT id FROM jobs WHERE action='integrate' AND json_extract(payload,'$.reviewJob')=? AND status IN ('queued','running','cancelling')").get(job.id);
+  if(running)return {state:'queued',job:running.id};
+  try{
+   const meta=metadata(db,'room:v1:project:'+job.project,{revision:0,repository:null});
+   if(!meta.live){
+    // The first take-over asks once where the result can be seen; only the project lead answers it.
+    if(!live||!can(db,m,job.project,'admin'))throw fail(409,'Vorher legt die Projektleitung einmal fest, wo man das Ergebnis sieht.');
+    storeMetadata(db,'room:v1:project:'+job.project,{...meta,live,revision:meta.revision+1});
+    teamEvent(db,{actor:m.id,project:job.project,kind:'project',body:live==='show'?'Ergebnis: bei uns ansehen':'Online: eigener Schritt nach dem Übernehmen'});
+    if(live==='show')queueShowcases(db);
+   }
+   const {source,result}=integrationSource(m,job.project,job.id);
+   if(result.workflow==='pull-request'){
+    await githubWorkflow.perform('merge',source.id,m);
+    db.prepare('DELETE FROM workspace_meta WHERE key=?').run('team:v1:merge-wait:'+source.id);
+    return {state:'done'};
+   }
+   const shared=metadata(db,'room:v1:project:'+job.project);
+   if(shared?.repository&&(shared.workflow??'pull-request')==='pull-request')throw fail(409,'Dieses Repository wird ausschließlich über Pull Request, CI und Review zusammengeführt.');
+   const placed=resolveDevice(db,{member:m,project:job.project,device:device??'auto'});
+   const payload={commit:result.commit,branch:result.branch,reviewJob:source.id,...(shared?.repository?{expectedRepository:shared.repository,expectedBase:shared.base??'main'}:{}),placement:{mode:placed.mode,kind:placed.kind,reason:placed.reason}};
+   const jid=uuid();
+   transaction(db,()=>{
+    if(db.prepare("SELECT id FROM jobs WHERE action='integrate' AND json_extract(payload,'$.reviewJob')=? AND status IN ('queued','running','cancelling')").get(source.id))throw fail(409,'Diese Änderung wird bereits zusammengeführt.');
+    db.prepare('INSERT INTO jobs(id,owner,device,project,action,payload,status,created) VALUES(?,?,?,?,?,?,?,?)').run(jid,m.id,placed.device,job.project,'integrate',JSON.stringify(payload),'queued',now());
+    db.prepare('DELETE FROM workspace_meta WHERE key=?').run('team:v1:merge-wait:'+source.id);
+   });
+   return {state:'queued',job:jid};
+  }catch(e){
+   const reason=plainReason(e,'Übernehmen hat gerade nicht geklappt. Bitte später nochmal versuchen.');
+   storeMetadata(db,'team:v1:merge-wait:'+job.id,{reason,at:now(),by:m.id});
+   return {state:'failed',reason};
+  }
+ }
  const workspaceHttpRoute=createWorkspaceHttpRoute({
   db,user,readJSON,parse,record,fail
  });
@@ -192,7 +253,8 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
      requirePermission(db,member,project,'view');
      const mine=rolesOf(db,member,project),admin=mine.includes('admin');
      const people=db.prepare('SELECT id,name,role FROM members ORDER BY name').all().filter(p=>!isRemoved(db,p.id)).map(p=>({id:p.id,name:p.name,owner:p.role==='owner',roles:rolesOf(db,p,project)}));
-     send({teamWorkshop:metadata(db,'room:v1:project:'+project)?.teamWorkshop!==false,review:reviewRule(db,project),explicit:!!projectRoles(db,project),mine,members:people.filter(p=>p.roles.length||admin&&!practiceOwner(db,project))});return;
+     // selfApprove: may I approve my own change right now; alone: nobody else in the project may approve (server rule, checked again on every approval).
+     send({teamWorkshop:metadata(db,'room:v1:project:'+project)?.teamWorkshop!==false,review:reviewRule(db,project),explicit:!!projectRoles(db,project),mine,selfApprove:selfApproval(db,member.id,project),alone:mine.length>0&&aloneInProject(db,member.id,project),members:people.filter(p=>p.roles.length||admin&&!practiceOwner(db,project))});return;
     }
     if(method!=='POST')throw fail(405,'Methode nicht erlaubt.');
     const v=parse(z.discriminatedUnion('action',[z.object({action:z.literal('roles'),project:id,member:id,roles:z.array(z.enum(roleNames)).max(4)}),z.object({action:z.literal('review'),project:id,review:z.enum(['second','admin-alone'])}),z.object({action:z.literal('workshop'),project:id,on:z.boolean()})]),await readJSON(req,4096));
@@ -322,15 +384,27 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
      send({state:reviewState(db,job),entries:db.prepare('SELECT code_reviews.id,commit_sha AS commitSha,reviewer,members.name AS name,decision,body,created FROM code_reviews JOIN members ON members.id=reviewer WHERE job=? ORDER BY seq').all(jid)});return;
     }
     if(method!=='POST')throw fail(405,'Methode nicht erlaubt.');
-    const v=parse(z.object({id,job:id,commit:z.string().regex(/^[a-f0-9]{40,64}$/),decision:z.enum(['approved','changes','comment']),body:z.string().trim().max(4000)}),await readJSON(req));
+    const v=parse(z.object({id,job:id,commit:z.string().regex(/^[a-f0-9]{40,64}$/),decision:z.enum(['approved','changes','comment']),body:z.string().trim().max(4000),
+     integrate:z.boolean().optional(),live:z.enum(['show','manual']).optional(),device:id.optional()}),await readJSON(req));
     const job=db.prepare("SELECT * FROM jobs WHERE id=? AND action IN ('review','submit') AND status='completed'").get(v.job);if(!job)throw fail(409,'Ein abgeschlossener Prüfauftrag wird benötigt.');
     const result=JSON.parse(job.result??'{}');if(result.commit!==v.commit)throw fail(409,'Der angezeigte Code-Stand stimmt nicht mehr. Bitte neu laden.');
-    requirePermission(db,m,job.project,v.decision==='comment'?'talk':'review');
-    if(v.decision!=='comment'&&job.owner===m.id&&!selfApproval(db,m.id,job.project))throw fail(403,'Die Prüfung muss die zweite Person übernehmen.');
+    // The author approves their own change only while selfApproval allows it (rule "Projektleitung darf allein freigeben",
+    // or nobody else in the project may approve); then the developer role suffices. Everyone else needs the review role.
+    const own=job.owner===m.id,alone=own&&selfApproval(db,m.id,job.project);
+    requirePermission(db,m,job.project,v.decision==='comment'?'talk':alone?'develop':'review');
+    if(v.decision!=='comment'&&own&&!alone)throw fail(403,'Die Prüfung muss die zweite Person übernehmen.');
     if(v.decision==='approved'&&!completeReview(result))throw fail(409,'Dieser Diff ist unvollständig. Für eine Freigabe einen vollständig prüfbaren Stand erstellen.');
     if(v.decision!=='approved'&&!v.body)throw fail(400,'Bitte eine Rückmeldung eingeben.');
-    if(result.workflow==='pull-request'&&v.decision!=='comment'&&!githubWorkflow.appMode()){
-     send(await githubWorkflow.perform('review',job.id,m,v.decision,v.body));return;
+    // "Freigeben und übernehmen": only who may take over anyway (author or project lead, with the developer role).
+    if(v.integrate&&v.decision!=='approved')throw fail(400,'Übernehmen geht nur zusammen mit einer Freigabe.');
+    const integrate=v.integrate===true;
+    if(integrate&&(job.action!=='submit'||!own&&!can(db,m,job.project,'admin')||!can(db,m,job.project,'develop')))throw fail(403,'Übernehmen darf der Autor oder der Projekt-Admin.');
+    // With personal GitHub access the review is given on GitHub. GitHub never accepts an author's approval of their own
+    // pull request, so an approval alone stays in Studio; GitHub's own branch rules still apply when merging.
+    if(result.workflow==='pull-request'&&v.decision!=='comment'&&!githubWorkflow.appMode()&&!own){
+     const reviewed=await githubWorkflow.perform('review',job.id,m,v.decision,v.body);
+     if(!integrate){send(reviewed);return;}
+     send({ok:true,state:reviewState(db,job),integration:await takeOver(m,job,v)});return;
     }
     const linkedTask=db.prepare("SELECT t.* FROM tasks t JOIN workspaces w ON w.task=t.id WHERE w.job=json_extract(?,'$.worktree')").get(job.payload);
     if(v.decision==='approved'&&linkedTask&&taskContract(db,linkedTask).revision!==(JSON.parse(job.payload).contractRevision??0))throw fail(409,'Die Abschlussbedingungen wurden geändert. Einen neuen Prüfstand einreichen.');
@@ -338,15 +412,16 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     if(existing){if(existing.job!==v.job||existing.reviewer!==m.id||existing.commit_sha!==v.commit||existing.decision!==v.decision||existing.body!==v.body)throw fail(409,'Diese Rückmeldung wurde bereits anders gespeichert.');}
     else db.prepare('INSERT INTO code_reviews(id,job,commit_sha,reviewer,decision,body,created) VALUES(?,?,?,?,?,?,?)').run(v.id,job.id,v.commit,m.id,v.decision,v.body,now());
     const linked=db.prepare("SELECT task FROM workspaces WHERE job=json_extract(?,'$.worktree')").get(job.payload);
-    if(linked?.task){if(v.decision==='changes')db.prepare("UPDATE tasks SET status='doing' WHERE id=?").run(linked.task);teamEvent(db,{actor:m.id,project:job.project,task:linked.task,kind:'review',body:v.decision==='approved'?'Prüfstand freigegeben':v.decision==='changes'?'Änderungen angefordert':'Rückmeldung zum Prüfstand'});}
+    if(linked?.task&&!existing){if(v.decision==='changes')db.prepare("UPDATE tasks SET status='doing' WHERE id=?").run(linked.task);teamEvent(db,{actor:m.id,project:job.project,task:linked.task,kind:'review',body:v.decision==='approved'?'Prüfstand freigegeben':v.decision==='changes'?'Änderungen angefordert':'Rückmeldung zum Prüfstand'});}
     // Approval only approves. Studio makes sure the pull request exists; merging is a separate
-    // step of the author or a project admin ("Änderung zusammenführen").
+    // step of the author or a project admin ("Änderung zusammenführen") – or the same request with integrate:true.
     let github;
     if(v.decision==='approved'&&job.action==='submit'&&result.workflow==='pull-request'&&githubWorkflow.appMode()&&reviewState(db,job)==='approved'){
      try{github=await githubWorkflow.perform('open',job.id,m);}
-     catch(e){github={state:'waiting',reason:e.status&&e.status<500?e.message:'GitHub ist gerade nicht erreichbar. Studio versucht es beim nächsten Abgleich erneut.'};}
+     catch(e){github={state:'waiting',reason:plainReason(e,'GitHub ist gerade nicht erreichbar. Studio versucht es beim nächsten Abgleich erneut.')};}
     }
-    send({ok:true,state:reviewState(db,job),...(github?{github}:{})});return;
+    const integration=integrate?await takeOver(m,job,v):undefined;
+    send({ok:true,state:reviewState(db,job),...(github?{github}:{}),...(integration?{integration}:{})});return;
    }
    if(route==='/api/development/github-pr'){
     if(method!=='GET')throw fail(405,'Methode nicht erlaubt.');
@@ -416,10 +491,9 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     if(['inspect','prepare','probe'].includes(value.operation))payload=value.issue?{issue:value.issue}:{};
     else if(value.operation==='deploy-key')payload={};
     else if(value.operation==='integrate'){
-     const source=db.prepare("SELECT * FROM jobs WHERE id=? AND project=? AND action='submit' AND status='completed'").get(value.source??'',value.project);if(!source)throw fail(400,'Ein erfolgreich eingereichter Stand wird benötigt.');const result=JSON.parse(source.result);if(reviewState(db,source)!=='approved')throw fail(409,'Die zweite Person muss genau diesen eingereichten Stand zuerst freigeben.');if(source.owner!==m.id&&!can(db,m,value.project,'admin'))throw fail(403,'Übernehmen darf der Autor oder der Projekt-Admin.');if(result.workflow==='pull-request'||metadata(db,'room:v1:project:'+value.project)?.repository&&(metadata(db,'room:v1:project:'+value.project).workflow??'pull-request')==='pull-request')throw fail(409,'Dieses Repository wird ausschließlich über Pull Request, CI und Review zusammengeführt.');
-     const linked=db.prepare("SELECT t.* FROM tasks t JOIN workspaces w ON w.task=t.id WHERE w.job=json_extract(?,'$.worktree')").get(source.payload);
-     if(linked){const current=completion(db,linked).result;if(!current||current.id!==source.id||current.changedAfter||current.contractRevision!==taskContract(db,linked).revision)throw fail(409,'Der Prüfstand ist nicht mehr aktuell. Erneut einreichen und prüfen lassen.');}
-     if(!/^[a-f0-9]{40,64}$/.test(result.commit)||!/^studio\/[\w-]+$/.test(result.branch))throw fail(400,'Ungültiger Git-Stand.');payload={commit:result.commit,branch:result.branch,reviewJob:source.id};
+     const {source,result}=integrationSource(m,value.project,value.source??'');
+     if(result.workflow==='pull-request'||metadata(db,'room:v1:project:'+value.project)?.repository&&(metadata(db,'room:v1:project:'+value.project).workflow??'pull-request')==='pull-request')throw fail(409,'Dieses Repository wird ausschließlich über Pull Request, CI und Review zusammengeführt.');
+     payload={commit:result.commit,branch:result.branch,reviewJob:source.id};
     }else{
      const base=db.prepare("SELECT * FROM jobs WHERE id=? AND owner=? AND device=? AND project=? AND action='prepare' AND status='completed'").get(value.worktree??'',m.id,value.device,value.project);if(!base)throw fail(403,'Eine eigene vorbereitete Arbeitskopie wird benötigt.');if(db.prepare('SELECT archived FROM workspaces WHERE job=?').get(base.id)?.archived)throw fail(409,'Arbeitsbereich zuerst wieder öffnen.');payload={worktree:base.id,...(JSON.parse(base.payload).issue?{issue:JSON.parse(base.payload).issue}:{}),...(value.operation==='codex'?{prompt:value.prompt??''}:{})};if(value.operation==='codex'&&!payload.prompt)throw fail(400,'Auftrag fehlt.');
     }

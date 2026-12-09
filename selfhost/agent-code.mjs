@@ -36,13 +36,24 @@ function signedIn(db,member){
  * person) or 'signin' (the working place is the team's server and the person has not connected ChatGPT for coding).
  * Same checks as queueAgentCodeRun, so a colleague is only started when his code run can really happen.
  */
-export function codeReadiness(db,{member,project,task=null}){
+export function codeReadiness(db,{member,project,task=null}){return codeChecks(db,{member,project,task}).setup;}
+
+/**
+ * The checklist "Bereit zum Bauen" for this person: each of the three setup items, and `setup`, the first open one
+ * (same meaning as codeReadiness). code: the project has its code connected (or a working place already holds it);
+ * workplace: a working place is reachable for this person; signin: ChatGPT for coding is connected. That sign-in is
+ * needed only when the work runs on the team's server: on an own PC it counts as fine without it. Same placement rule
+ * as queueAgentCodeRun (resolveDevice); without a working place yet, it shows whether the sign-in exists.
+ */
+export function codeChecks(db,{member,project,task=null}){
  const copy=task?db.prepare("SELECT w.job FROM workspaces w JOIN jobs j ON j.id=w.job WHERE w.task=? AND w.archived=0 AND j.owner=? AND j.action='prepare' AND j.status IN ('queued','running','completed') ORDER BY j.created DESC LIMIT 1").get(task,member.id):null;
- let placed;
- try{placed=resolveDevice(db,{member,project,device:'auto',...(copy?{worktree:copy.job}:{})});}
- catch{return metadata(db,'room:v1:project:'+project,{})?.repository?'workplace':'code';}
- if(placed.kind==='server'&&!signedIn(db,member))return 'signin';
- return null;
+ let placed=null;
+ try{placed=resolveDevice(db,{member,project,device:'auto',...(copy?{worktree:copy.job}:{})});}catch{}
+ const connected=signedIn(db,member);
+ const code=!!placed||!!metadata(db,'room:v1:project:'+project,{})?.repository,workplace=!!placed;
+ const signin=placed?placed.kind!=='server'||connected:connected;
+ const setup=!code?'code':!workplace?'workplace':!signin?'signin':null;
+ return {code,workplace,signin,setup};
 }
 
 /**

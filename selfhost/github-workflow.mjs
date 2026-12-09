@@ -92,7 +92,11 @@ export function createGithubWorkflow({db,tokens={},request=fetch,app=null}){
    if(reviewState(db,s.job)!=='approved')throw teamError(409,'Eine aktuelle unabhängige GitHub-Freigabe fehlt.');
    pr=validate(await call('GET',`/repos/${s.repo}/pulls/${pr.number}`),s);
    if(pr.draft||pr.mergeable!==true||pr.mergeable_state!=='clean')throw teamError(409,'GitHub bestätigt noch keinen konfliktfreien, vollständig geprüften Merge. Prüfungen oder Konflikte zuerst klären.');
-   const merged=await call('PUT',`/repos/${s.repo}/pulls/${pr.number}/merge`,{sha:s.result.commit,merge_method:'merge'});
+   // Alone in the project, the author's own approval counts in Studio, but GitHub may still demand a second person's review.
+   const onlyOwn=!db.prepare("SELECT 1 FROM code_reviews WHERE job=? AND commit_sha=? AND decision='approved' AND reviewer<>?").get(s.job.id,s.result.commit,s.job.owner);
+   let merged;
+   try{merged=await call('PUT',`/repos/${s.repo}/pulls/${pr.number}/merge`,{sha:s.result.commit,merge_method:'merge'});}
+   catch(e){if(onlyOwn&&e.status&&e.status<500)throw teamError(409,'GitHub verlangt für dieses Repository die Freigabe einer zweiten Person. Hol jemanden ins Projekt, der freigeben darf, oder lass die Regel auf GitHub anpassen.');throw e;}
    if(merged?.merged!==true)throw teamError(409,'GitHub hat die Zusammenführung nicht bestätigt.');
    pr=validate(await call('GET',`/repos/${s.repo}/pulls/${pr.number}`),s);
    if(!pr.merged_at)throw teamError(409,'Zusammenführung noch nicht bestätigt. Status erneut abgleichen.');

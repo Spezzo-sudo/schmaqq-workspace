@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {reviewState} from './reviews.mjs';
+import {selfApproval,can} from './project-roles.mjs';
 
 // Versioned domain records reuse the existing persistence contract. All reads and
 // transitions live here; UI and legacy endpoints must use the same rules.
@@ -36,8 +37,17 @@ export function latestCodeResult(db,task){
  return {id:job.id,owner:job.owner,commit:result.commit,branch:result.branch,created:job.created,shared:job.action==='submit'&&result.published===true,state:reviewState(db,job),integrated:!!integration||result.githubMerged===true,changedAfter:changed,workflow:result.workflow??'direct',contractRevision:payload.contractRevision??0};
 }
 export function latestGeneralResult(db,task){return metadata(db,'team:v1:result:'+task.id);}
+/** A general result's approval as it counts now: the author's own vote only while they may approve alone (a second
+ * approver who joined since then must decide), others only while they may review. Same rule as for code. */
+function currentGeneralResult(db,task,result){
+ if(!result||!task.project)return result;
+ const person=id=>db.prepare('SELECT id,role FROM members WHERE id=?').get(id),own=selfApproval(db,result.owner,task.project);
+ const latest=new Map();for(const vote of [...(result.votes??[])].reverse())if(vote.decision!=='comment'&&!latest.has(vote.reviewer)&&(vote.reviewer===result.owner?own:can(db,person(vote.reviewer),task.project,'review')))latest.set(vote.reviewer,vote.decision);
+ const decisions=[...latest.values()],state=decisions.includes('changes')?'changes_requested':decisions.includes('approved')?'approved':result.state==='accepted'?'accepted':'pending';
+ return state===result.state?result:{...result,state};
+}
 export function completion(db,task){
- const contract=taskContract(db,task),result=contract.kind==='code'?latestCodeResult(db,task):latestGeneralResult(db,task);
+ const contract=taskContract(db,task),result=contract.kind==='code'?latestCodeResult(db,task):currentGeneralResult(db,task,latestGeneralResult(db,task));
  const missing=[];
  if(contract.cancelled)missing.push('Diese Aufgabe wurde abgebrochen.');
  if(contract.blocked)missing.push('Blockierung zuerst klären: '+contract.blocked);

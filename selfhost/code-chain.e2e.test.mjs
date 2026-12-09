@@ -135,4 +135,35 @@ test('code chain end to end: probe, copy, empty submit refused, save, submit, ap
  await ok('/api/project-roles',{action:'roles',project,member:markusId,roles:[]},marco);
  assert.equal((await request('/api/room?project='+project,null,markus)).status,403);
  assert.equal((await request('/api/collaboration/task?id='+task5,null,markus)).status,403);
+
+ // 8. Alone in the project: Marco approves his own change and takes it over in one request ("Freigeben und übernehmen").
+ assert.equal((await ok('/api/project-roles?project='+project,null,marco)).alone,true);
+ const waitJob=async(cookie,jid)=>{for(let i=0;i<300;i++){const {job:j}=await ok('/api/development/job?id='+jid,null,cookie);if(!['queued','running','cancelling'].includes(j.status))return j;await sleep(200);}throw Error('job did not finish');};
+ // The online question is still open: the approval is stored, the take-over waits with a plain reason.
+ const approval={id:randomUUID(),job:s5.id,commit:s5.result.commit,decision:'approved',body:'Freigegeben.',integrate:true};
+ const first=await ok('/api/development/reviews',approval,marco);
+ assert.equal(first.state,'approved');assert.equal(first.integration.state,'failed');assert.match(first.integration.reason,/wo man das Ergebnis sieht/);
+ let d5=await ok('/api/collaboration/task?id='+task5,null,marco);assert.equal(d5.reviews[0].state,'approved');assert.match(d5.reviews[0].mergeWait.reason,/wo man das Ergebnis sieht/);
+ // The lead answers it in the same dialog; repeating the request is safe.
+ const second=await ok('/api/development/reviews',{...approval,live:'manual'},marco);
+ assert.equal(second.integration.state,'queued');
+ assert.equal((await waitJob(marco,second.integration.job)).status,'completed');
+ assert.match(git(remote,'show','main:site/text.html'),/<p>x<\/p>/,'taken over onto main');
+ d5=await ok('/api/collaboration/task?id='+task5,null,marco);assert.equal(d5.reviews[0].mergeWait,null);assert.equal(d5.task.status,'done');
+ const again=await ok('/api/development/reviews',{...approval,live:'manual'},marco);assert.equal(again.integration.state,'done','never merges twice');
+ assert.equal(app.db.prepare("SELECT count(*) AS n FROM jobs WHERE action='integrate' AND json_extract(payload,'$.reviewJob')=?").get(s5.id).n,1);
+ assert.equal((await request('/api/development',{action:'job',device:'auto',project,operation:'integrate',source:s5.id},marco)).status,409,'a second take-over is refused');
+
+ // 9. Approved alone, then a reviewer joins before the take-over: the own approval no longer suffices.
+ const task6=(await ok('/api/room',{action:'task',id:randomUUID(),project,title:'Mehr Text',kind:'code',mine:true},marco)).task;
+ const copy6=await job(marco,{operation:'prepare',task:task6,title:'Mehr Text',scope:''});
+ await job(marco,{operation:'create-file',worktree:copy6.id,file:'site/more.html',content:'<p>y</p>\n'});
+ const s6=await job(marco,{operation:'submit',worktree:copy6.id});
+ await ok('/api/development/reviews',{id:randomUUID(),job:s6.id,commit:s6.result.commit,decision:'approved',body:''},marco);
+ await ok('/api/project-roles',{action:'roles',project,member:markusId,roles:['reviewer']},marco);
+ const late=await request('/api/development',{action:'job',device:'auto',project,operation:'integrate',source:s6.id},marco);
+ assert.equal(late.status,409);assert.match(late.data.error,/Inzwischen ist jemand im Projekt/);
+ assert.equal((await request('/api/development/reviews',{id:randomUUID(),job:s6.id,commit:s6.result.commit,decision:'approved',body:'',integrate:true},marco)).status,403,'no self approval once someone else may approve');
+ // Markus (reviewer, not author or lead) approves but may not take over in the same request.
+ assert.equal((await request('/api/development/reviews',{id:randomUUID(),job:s6.id,commit:s6.result.commit,decision:'approved',body:'',integrate:true},markus)).status,403);
 });
