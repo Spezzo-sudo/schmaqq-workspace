@@ -24,8 +24,9 @@ export type TaskStepInput={
  failure?:{action:string;text:string;detail:string;mine:boolean;interrupted?:boolean}|null;
  /** Taken over but not yet confirmed live (projects that go live by their own step). */
 awaitingLive?:boolean;liveHow?:string;
- /** Project role of the viewer (defaults: allowed). selfApprove: admin of a project with "Admin darf allein freigeben". */
- canDevelop?:boolean;canReview?:boolean;isAdmin?:boolean;selfApprove?:boolean;
+ /** Project role of the viewer (defaults: allowed). selfApprove: may approve their own change (server rule: admin with
+  * "Projektleitung darf allein freigeben", or alone in the project); alone: nobody else in the project may approve. */
+ canDevelop?:boolean;canReview?:boolean;isAdmin?:boolean;selfApprove?:boolean;alone?:boolean;
  /** Names of people who may review, for "wartet auf …". */
  reviewers?:string;
  /** Name of a colleague already asked to work on this task (his request waits or runs): nobody asks him twice. */
@@ -72,7 +73,7 @@ function nextStep(t:TaskStepInput):TaskStep{
     :{text:'Freigegeben. '+t.person+' übernimmt die Änderung.'};
    if(r.state==='changes_requested')return t.own?{text:'Es wurden Änderungen gewünscht. Schau dir die Rückmeldung an.',action:'look',label:'Rückmeldung ansehen'}:{text:t.person+' überarbeitet die Änderung.'};
    if(r.state==='pending'&&r.dropped?.length){const who=r.dropped.join(' und ');return {text:'Die Freigabe von '+who+' zählt nicht mehr, weil '+(r.dropped.length>1?'sie':who)+' im Projekt nicht mehr Prüfer '+(r.dropped.length>1?'sind':'ist')+'. Die Änderung braucht eine neue Freigabe.'+(r.mine?'':t.canReview===false?'':' Schau sie dir an.'),...(!r.mine&&t.canReview!==false?{action:'look' as const,label:'Anschauen'}:{})};}
-   return r.mine?(t.selfApprove?{text:'In diesem Projekt darfst du als Admin selbst freigeben.',action:'look',label:'Selbst anschauen und freigeben'}:{text:'Deine Änderung wartet auf eine zweite Person.'+(t.reviewers?' Prüfen kann: '+t.reviewers+'.':t.reviewers===''?' Im Projekt darf noch niemand anderes freigeben – der Projekt-Admin legt das in der Projektinfo unter „Wer darf was“ fest.':'')})
+   return r.mine?(t.selfApprove?{text:t.alone?'Du bist allein im Projekt und gibst selbst frei.':'In diesem Projekt darfst du als Admin selbst freigeben.',action:'look',label:'Selbst anschauen und freigeben'}:{text:'Deine Änderung wartet auf eine zweite Person.'+(t.reviewers?' Prüfen kann: '+t.reviewers+'.':t.reviewers===''?' Im Projekt darf noch niemand anderes freigeben – der Projekt-Admin legt das in der Projektinfo unter „Wer darf was“ fest.':'')})
     :t.canReview===false?{text:t.person+' möchte eine Änderung freigeben lassen. Freigeben darf, wer im Projekt Prüfer ist.'}:{text:t.person+' möchte eine Änderung freigeben lassen. Schau sie dir an.',action:'look',label:'Anschauen'};
   }
   if(r?.integrated)return {text:'Die Änderung ist übernommen.'};
@@ -85,7 +86,7 @@ function nextStep(t:TaskStepInput):TaskStep{
  }
  if(r){
   if(r.state==='changes_requested')return t.own?{text:'Es wurden Änderungen gewünscht. Überarbeite dein Ergebnis.',action:'result',label:'Ergebnis überarbeiten'}:{text:t.person+' überarbeitet das Ergebnis.'};
-  if(t.requiresReview&&r.state!=='approved')return r.mine?(t.selfApprove?{text:'In diesem Projekt darfst du als Admin selbst freigeben.',action:'look',label:'Selbst anschauen und freigeben'}:{text:'Dein Ergebnis wartet auf eine zweite Person.'+(t.reviewers?' Prüfen kann: '+t.reviewers+'.':t.reviewers===''?' Im Projekt darf noch niemand anderes freigeben – der Projekt-Admin legt das in der Projektinfo unter „Wer darf was“ fest.':'')})
+  if(t.requiresReview&&r.state!=='approved')return r.mine?(t.selfApprove?{text:t.alone?'Du bist allein im Projekt und gibst selbst frei.':'In diesem Projekt darfst du als Admin selbst freigeben.',action:'look',label:'Selbst anschauen und freigeben'}:{text:'Dein Ergebnis wartet auf eine zweite Person.'+(t.reviewers?' Prüfen kann: '+t.reviewers+'.':t.reviewers===''?' Im Projekt darf noch niemand anderes freigeben – der Projekt-Admin legt das in der Projektinfo unter „Wer darf was“ fest.':'')})
    :t.canReview===false?{text:t.person+' hat ein Ergebnis aufgeschrieben. Prüfen darf, wer im Projekt Prüfer ist.'}:{text:t.person+' hat ein Ergebnis aufgeschrieben. Schau es dir an.',action:'look',label:'Anschauen'};
  }
  if(!t.own)return {text:t.person+' arbeitet daran.'};

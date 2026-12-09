@@ -44,7 +44,7 @@ export function TaskScreen({studio}:{studio:Studio}){
   failure:busy?null:detail.lastFailure?{action:detail.lastFailure.action,text:detail.lastFailure.text,detail:detail.lastFailure.detail,mine:detail.lastFailure.owner===me.id,interrupted:detail.lastFailure.interrupted}
    :review?.mergeWait?{action:'integrate',text:'Die Änderung konnte nicht übernommen werden.',detail:review.mergeWait.reason,mine:result?.owner===me.id||access.admin}:null,
   awaitingLive:!!task.awaitingLive,liveHow:meta.liveHow,canDevelop:access.develop,canReview:access.review,isAdmin:access.loaded?access.admin:undefined,
-  selfApprove:access.selfApprove,reviewers:access.loaded?access.reviewers:undefined,agentBusy});
+  selfApprove:access.selfApprove,alone:access.alone,reviewers:access.loaded?access.reviewers:undefined,agentBusy});
 
  async function run<T>(label:string,fn:()=>Promise<T>):Promise<T|undefined>{
   setBusy(label);setError('');
@@ -55,20 +55,37 @@ export function TaskScreen({studio}:{studio:Studio}){
   const start=()=>api<{id:string}>('/api/development',{action:'job',operation,device:operation==='integrate'&&server?server.device:'auto',project:room!.project.id,...(source?{source}:{worktree:myCopy?.id})});
   let queued:{id:string}|null=null;
   for(let i=0;!queued;i++){try{queued=await start();}catch(e){if(i>=9||!/läuft (noch|gerade) ein Vorgang/.test((e as Error).message))throw e;await new Promise(r=>setTimeout(r,2000));}}
+  return {id:queued.id,result:await finished(queued.id)};
+ }
+ async function finished(id:string){
   for(let i=0;i<900;i++){
-   const {job}=await api<{job:{status:string;result?:{error?:string;commit?:string;diff?:string}}}>('/api/development/job?id='+q(queued.id));
-   if(job.status==='completed')return {id:queued.id,result:job.result??{}};
+   const {job}=await api<{job:{status:string;result?:{error?:string;commit?:string;diff?:string}}}>('/api/development/job?id='+q(id));
+   if(job.status==='completed')return job.result??{};
    if(!['queued','running','cancelling'].includes(job.status))throw new Error(job.result?.error??'Das hat auf dem Server nicht geklappt.');
    await new Promise(r=>setTimeout(r,1000));
   }
   throw new Error('Der Server hat noch nicht geantwortet. Schau gleich nochmal nach.');
  }
- async function approveOwn(){
-  await run('submit',async()=>{
+ // "Freigeben und übernehmen": the author or the project lead may take a change over; the first take-over in a project
+ // needs the answer where the result can be seen, which only the lead gives (in the same dialog).
+ const mayTakeOver=(owner:string)=>access.develop&&(owner===me.id||access.admin)&&(!!meta.live||access.admin);
+ /** Approve exactly this version; with `integrate` the server takes it over in the same request. The approval stays
+  * even if taking over does not work; then the task offers "Nochmal übernehmen". Returns a reason to show, if any. */
+ async function approve(job:string,commit:string,integrate:boolean,live?:'show'|'manual'):Promise<string>{
+  const r=await api<{integration?:{state:'done'|'queued'|'failed';job?:string;reason?:string}}>('/api/development/reviews',{id:newId(),job,commit,decision:'approved',body:'Freigegeben.',
+   ...(integrate?{integrate:true,...(live?{live}:{}),...(server?{device:server.device}:{})}:{})});
+  const done=r.integration;
+  if(done?.state==='failed')return 'Freigegeben. Übernehmen hat noch nicht geklappt: '+(done.reason??'bitte gleich nochmal versuchen.');
+  if(done?.state==='queued'&&done.job){try{await finished(done.job);}catch{return 'Freigegeben. Übernehmen hat noch nicht geklappt.';}}
+  return '';
+ }
+ async function approveOwn(live?:'show'|'manual'){
+  const why=await run('submit',async()=>{
    const shared=await serverStep('submit');
-   // In projects where the admin may approve alone, "Freigeben" is one step for the admin.
-   if(access.selfApprove&&shared.result.commit)await api('/api/development/reviews',{id:newId(),job:shared.id,commit:shared.result.commit,decision:'approved',body:'Freigegeben.'});
-  });setChange(null);
+   // Who may approve alone: "Freigeben" (and, if allowed, "übernehmen") is one step.
+   if(access.selfApprove&&shared.result.commit)return approve(shared.id,shared.result.commit,mayTakeOver(me.id),live);
+   return '';
+  });setChange(null);if(why)setError(why);
  }
  function act(next:TaskStepAction){
   const failed=detail!.lastFailure?.action??(review?.mergeWait?'integrate':undefined);
@@ -97,18 +114,19 @@ export function TaskScreen({studio}:{studio:Studio}){
  async function chooseOnline(value:'show'|'manual'){
   await run('live',()=>api('/api/team',{action:'live',project:room!.project.id,revision:meta.revision,live:value}));act('integrate');
  }
- // Code tasks: before the team can change code for me, the server names the one setup step (code, working place,
- // my ChatGPT for coding). Until then that is the next step; afterwards "<Name> beauftragen".
+ // Code tasks: before the team can change code for me, the server checks three things (checklist "Bereit zum Bauen"):
+ // the project's code, a working place, my ChatGPT for coding. Until all are done, the first open one is the next step,
+ // with exactly one button; afterwards "<Name> beauftragen".
  const asks=step.action==='claim'||step.action==='start'||step.action==='edit';
  // Only where this person would hand out the work now; viewers and someone else's task keep their own next step.
  const setup=asks&&contract.kind==='code'&&!result&&task.status!=='done'&&!agentBusy?detail.coding?.setup??null:null;
  const unconnected=setup==='code'||setup==='workplace';
+ const ready=setup&&detail.coding?readyItems(detail.coding):null;
  // The step text in the words of the company: the team changes code, people look and approve.
- const label=unconnected?(setup==='workplace'?'Projektinfo':'GitHub einrichten'):setup==='signin'&&asks?'':asks?(coder?coder.name+' beauftragen':'Übernehmen')
+ const label=unconnected?(setup==='workplace'?'Projektinfo':'GitHub einrichten'):setup==='signin'?'':asks?(coder?coder.name+' beauftragen':'Übernehmen')
   :step.action==='submit'||step.action==='resubmit'?'Ansehen':step.action==='look'?'Ansehen':step.label;
  const intended=named?named.name+' ist dafür vorgesehen. ':'';
- const text=unconnected?intended+(setup==='workplace'?'Der Arbeitsplatz des Teams wird noch eingerichtet.':`Damit ${coder?.name??'die Entwicklung'} Code ändern kann, braucht das Projekt zuerst seinen Code. Das ist einmal pro Projekt.`)
-  :setup==='signin'&&asks?intended+`Noch ein Schritt, dann kannst du ${coder?.name??'die Entwicklung'} beauftragen.`
+ const text=setup?`Bereit zum Bauen? Danach kannst du ${coder?.name??'die Entwicklung'} beauftragen.`
   :asks
   ?(contract.kind==='code'?(coder?(named===coder?intended:`${coder.name} kann das machen. `)+'Oder schreib im Gespräch, wer es machen soll.':'Noch macht niemand den Code. Stell jemanden für die Entwicklung ein oder frag Herrn Grau.')
    :intended+'Schreib im Gespräch, wer sich darum kümmert, oder kümmere dich selbst.')
@@ -131,34 +149,49 @@ export function TaskScreen({studio}:{studio:Studio}){
   <div className={'ui-now '+state.tone}>
    <span className="ui-label">Jetzt</span>
    <p>{busy?busyText(busy):text}</p>
-   {askOnline?<div className="ui-choice" role="radiogroup" aria-label="Wo soll man das Ergebnis sehen?">
-     <p><b>Vorher einmal: Wo soll man das Ergebnis sehen?</b></p>
-     <button role="radio" aria-checked={false} onClick={()=>void chooseOnline('show')}><b>Bei uns ansehen</b><small>Studio baut nach jedem Übernehmen den aktuellen Stand und zeigt ihn unter einer festen Adresse.</small></button>
-     <button role="radio" aria-checked={false} onClick={()=>void chooseOnline('manual')}><b>Wir stellen es selbst online</b><small>Nach dem Übernehmen macht es jemand aus dem Team und tippt „Ist jetzt online“.</small></button>
-    </div>
+   {ready&&!busy&&<ul className="ui-ready" aria-label="Bereit zum Bauen">{ready.map(i=><li key={i.label} className={i.done?'done':''}><span aria-hidden="true">{i.done?'✓':'○'}</span>{i.label}<span className="ui-sr">{i.done?' – erledigt':' – offen'}</span></li>)}</ul>}
+   {askOnline?<OnlineChoice value={null} onChange={v=>void chooseOnline(v)}/>
    :!busy&&(unconnected||step.action)&&label&&<button className="ui-btn primary" onClick={()=>unconnected?go({info:true,task:''}):act(step.action!)}>{label}</button>}
-   {setup==='signin'&&<CodeSignIn studio={studio} compact who={coder?.name}/>}
+   {setup==='signin'&&!busy&&<CodeSignIn studio={studio} compact bare who={coder?.name} onConnected={()=>void load()}/>}
    <ErrorLine text={error}/>
   </div>
   <Chat studio={studio} place={{kind:'task',task:task.id,thread:detail.thread,onChanged:()=>void load()}} key={task.id}/>
   {change==='own'&&<ChangeView studio={studio} title="Die Änderung" load={async()=>(await serverStep('status')).result.diff??''}
    onClose={()=>setChange(null)} coder={coder?.name} task={task.id}
-   approve={{label:access.selfApprove?'Freigeben':'Zur Freigabe geben',hint:access.selfApprove?'Danach übernimmst du sie mit einem Tipp.':'Jemand anderes im Team schaut sie an und gibt sie frei'+(access.reviewers?' ('+access.reviewers+').':'.'),run:approveOwn}}/>}
-  {change==='review'&&review&&<ChangeView studio={studio} title={'Änderung von '+review.ownerName} task={task.id} onClose={()=>setChange(null)}
+   approve={access.selfApprove?(mayTakeOver(me.id)?{label:'Freigeben und übernehmen',hint:'',askOnline:!meta.live,run:approveOwn}:{label:'Freigeben',hint:'Danach übernimmst du sie.',run:approveOwn})
+    :{label:'Zur Freigabe geben',hint:'Jemand anderes im Team schaut sie an und gibt sie frei'+(access.reviewers?' ('+access.reviewers+').':'.'),run:approveOwn}}/>}
+  {change==='review'&&review&&<ChangeView studio={studio} title={review.owner===me.id?'Deine Änderung':'Änderung von '+review.ownerName} task={task.id} onClose={()=>setChange(null)}
    load={async()=>{const d=await api<{diff:string;preview:string|null}>('/api/collaboration/task-diff?task='+q(task.id)+'&review='+q(review.id));return d.preview?{diff:d.diff,preview:d.preview}:d.diff;}}
-   approve={{label:'Freigeben',hint:'Danach übernimmt '+(review.ownerName||'die Person, die sie gebaut hat')+' sie.',run:async()=>{await run('vote',()=>api('/api/development/reviews',{id:newId(),job:review.id,commit:review.commit,decision:'approved',body:'Freigegeben.'}));setChange(null);}}}
+   approve={{...(mayTakeOver(review.owner)?{label:'Freigeben und übernehmen',hint:'',askOnline:!meta.live}
+     :{label:'Freigeben',hint:review.owner===me.id?'Danach übernimmst du sie.':'Danach übernimmt '+(review.ownerName||'die Person, die sie gebaut hat')+' sie.'}),
+    run:async(live?:'show'|'manual')=>{const takeOver=mayTakeOver(review.owner);const why=await run(takeOver?'integrate':'vote',()=>approve(review.id,review.commit,takeOver,live));setChange(null);if(why)setError(why);}}}
    reject={async note=>{await run('vote',()=>api('/api/development/reviews',{id:newId(),job:review.id,commit:review.commit,decision:'changes',body:note}));setChange(null);}}/>}
   {editing&&<EditTask studio={studio} detail={detail} onClose={()=>setEditing(false)} onSaved={()=>void load()}/>}
   {resultForm&&<ResultForm studio={studio} detail={detail} mine={own} onClose={()=>setResultForm(false)} onSaved={()=>void load()}/>}
  </section>;
+}
+/** The three items of "Bereit zum Bauen", in order; an older server only names the first open one. */
+function readyItems(c:{setup:'code'|'workplace'|'signin'|null;code?:boolean;workplace?:boolean;signin?:boolean}){
+ const order=['code','workplace','signin'] as const,first=c.setup?order.indexOf(c.setup):3;
+ const done=(k:typeof order[number],i:number)=>c[k]??i<first;
+ return [{label:'Code des Projekts verbunden (GitHub)',done:done('code',0)},{label:'Arbeitsplatz bereit',done:done('workplace',1)},{label:'ChatGPT fürs Programmieren verbunden',done:done('signin',2)}];
+}
+/** Asked once per project, before the first take-over: where can the result be seen? Only the project lead answers. */
+function OnlineChoice({value,onChange}:{value:'show'|'manual'|null;onChange:(v:'show'|'manual')=>void}){
+ return <div className="ui-choice" role="radiogroup" aria-label="Wo soll man das Ergebnis sehen?">
+  <p><b>Vorher einmal: Wo soll man das Ergebnis sehen?</b></p>
+  <button role="radio" aria-checked={value==='show'} onClick={()=>onChange('show')}><b>Bei uns ansehen</b><small>Studio baut nach jedem Übernehmen den aktuellen Stand und zeigt ihn unter einer festen Adresse.</small></button>
+  <button role="radio" aria-checked={value==='manual'} onClick={()=>onChange('manual')}><b>Wir stellen es selbst online</b><small>Nach dem Übernehmen macht es jemand aus dem Team und tippt „Ist jetzt online“.</small></button>
+ </div>;
 }
 const busyText=(what:string)=>({submit:'Die Änderung wird geprüft und zur Freigabe gegeben …',integrate:'Die Änderung wird übernommen …',update:'Wird auf den neuen Stand gebracht …',
  vote:'Wird gespeichert …',message:'Wird beauftragt …'} as Record<string,string>)[what]??'Einen Moment …';
 
 /** Files and lines of a change; approve it, or send it back with a note. */
 function ChangeView({studio,title,load,onClose,approve,reject,coder,task}:{studio:Studio;title:string;load:()=>Promise<string|{diff:string;preview:string}>;onClose:()=>void;task:string;
- approve:{label:string;hint:string;run:()=>Promise<void>};reject?:(note:string)=>Promise<void>;coder?:string}){
+ approve:{label:string;hint:string;askOnline?:boolean;run:(live?:'show'|'manual')=>Promise<void>};reject?:(note:string)=>Promise<void>;coder?:string}){
  const [diff,setDiff]=useState<string|null>(null),[preview,setPreview]=useState(''),[error,setError]=useState(''),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
+ const [live,setLive]=useState<'show'|'manual'|null>(null);
  useEffect(()=>{let alive=true;load().then(d=>{if(!alive)return;if(typeof d==='string')setDiff(d);else{setDiff(d.diff);setPreview(d.preview);}}).catch(e=>{if(alive)setError((e as Error).message);});return()=>{alive=false;};},[]);// eslint-disable-line react-hooks/exhaustive-deps
  const files=useMemo(()=>splitDiff(diff??''),[diff]);
  const room=studio.room!,outside=outsideScope(diff??'',room.meta.scope,room.neighbours);
@@ -179,12 +212,13 @@ function ChangeView({studio,title,load,onClose,approve,reject,coder,task}:{studi
   {files.map(f=><details key={f.name} className="ui-file" open={files.length<=3}><summary><b>{f.name}</b><small>+{f.added} −{f.removed}</small></summary>
    <pre>{f.lines.map((l,i)=><span key={i} className={l.startsWith('+')?'add':l.startsWith('-')?'del':l.startsWith('@@')?'hunk':''}>{l+'\n'}</span>)}</pre></details>)}
   {diff!==null&&files.length>0&&<div className="ui-decide">
+   {approve.askOnline&&<OnlineChoice value={live} onChange={setLive}/>}
    <Field label={reject?'Was soll anders werden?':'Zurück an '+(coder??'das Team')+': was soll anders werden?'}><textarea rows={2} value={note} onChange={e=>setNote(e.target.value)} maxLength={4000}/></Field>
    <div className="ui-actions">
     <button className="ui-btn" disabled={busy||!note.trim()} onClick={()=>void back()}>{reject?'Änderungen wünschen':'Zurückgeben'}</button>
-    <button className="ui-btn primary" disabled={busy} onClick={()=>{setBusy(true);void approve.run().finally(()=>setBusy(false));}}>{approve.label}</button>
+    <button className="ui-btn primary" disabled={busy||!!approve.askOnline&&!live} onClick={()=>{setBusy(true);void approve.run(live??undefined).finally(()=>setBusy(false));}}>{approve.label}</button>
    </div>
-   <small className="ui-muted">{approve.hint}</small>
+   {approve.hint&&<small className="ui-muted">{approve.hint}</small>}
   </div>}
  </Dialog>;
 }

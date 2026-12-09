@@ -350,3 +350,10 @@ a.ui-btn{text-decoration:none;color:var(--ink)}
 .ui-talks .ui-link{margin:4px 8px}
 .ui-visibility{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:6px 16px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--line)}
 .ui-visibility.shared{background:#eef7e6;color:var(--ink)}
+/* Checklist "Bereit zum Bauen" in the Jetzt box: three short lines, compact on a phone. */
+.ui-ready{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:14px;color:var(--muted,#666)}
+.ui-ready li{display:flex;gap:8px;align-items:baseline}
+.ui-ready li>span[aria-hidden]{width:14px;flex:none;text-align:center;font-weight:700}
+.ui-ready li.done{color:var(--ink)}.ui-ready li.done>span[aria-hidden]{color:var(--ok)}
+.ui-signin.bare{margin-top:0;padding-top:0;border-top:0}
+.ui-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

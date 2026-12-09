@@ -136,7 +136,12 @@ try{
   const [menu,button]=await Promise.all([p.locator('.ui-popover').boundingBox(),more.boundingBox()]);
   if(!menu||!button||menu.y<button.y+button.height)throw new Error('Aufgabenmenü liegt über dem Knopf.');
   await more.click();
- }),'braucht das Projekt zuerst seinen Code');
+  // "Bereit zum Bauen": three lines, exactly one button for the first open item, compact on a small phone.
+  const now=p.locator('.ui-now');
+  if(await now.locator('.ui-ready li').count()!==3)throw new Error('Checkliste „Bereit zum Bauen“ hat nicht drei Zeilen.');
+  if(await now.getByRole('button').count()!==1||!await now.getByRole('button',{name:'GitHub einrichten',exact:true}).isVisible())throw new Error('Im Kasten Jetzt steht nicht genau ein Knopf „GitHub einrichten“.');
+  const box=await now.boundingBox();if(!box||box.height>260)throw new Error('Checkliste ist auf dem Handy zu hoch.');
+ }),'Bereit zum Bauen? Danach kannst du Otto beauftragen.');
  // "Bei uns ansehen": a server workplace builds the shared state; the fixed address shows it.
  const device=randomUUID(),deviceToken=randomUUID();
  app.db.prepare('INSERT INTO devices(id,owner,name,hash,seen,revoked) VALUES(?,?,?,?,?,0)').run(device,me,'Server',digest(deviceToken),Date.now());

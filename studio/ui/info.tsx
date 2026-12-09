@@ -132,6 +132,7 @@ function Rules({studio,admin}:{studio:Studio;admin:boolean}){
  const project=room!.project.id;
  return <Section title="Wer darf was" end={admin?<button className="ui-link" onClick={()=>setOpen(o=>!o)}>{open?'Fertig':'Ändern'}</button>:undefined}>
   <p className="ui-muted">{roles.review==='second'?'Eine zweite Person gibt jede Änderung frei.':'Die Projektleitung darf allein freigeben.'}</p>
+  {roles.alone&&roles.selfApprove&&<p className="ui-muted">Du bist allein im Projekt: du gibst selbst frei, bis jemand dazukommt.</p>}
   {open&&<>
    <div className="ui-choice" role="radiogroup" aria-label="Freigabe">
     <button role="radio" aria-checked={roles.review==='second'} disabled={busy} onClick={()=>void save({action:'review',project,review:'second'})}><b>Zweite Person gibt frei</b><small>Sicherer: niemand gibt die eigene Änderung frei.</small></button>
