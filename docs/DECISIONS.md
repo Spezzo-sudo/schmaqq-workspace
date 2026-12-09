@@ -2,6 +2,12 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 09.12.2026 (Herr Grau schließt den Kreis, Baustein E)
+- **Einmal zurückmelden, automatisch:** Hat Herr Grau Arbeit übergeben (er fragt einen Kollegen in der Aufgabe, oder die Person nimmt seinen Vorschlag oder Plan an), bekommt er genau einen weiteren Auftrag in dieser Aufgabe, sobald die Arbeit fertig ist und nichts mehr wartet oder läuft: nach der Antwort des Kollegen, bei Code nach dem Urteil der Prüfung (ohne Prüfer nach Ottos Meldung) und erst, wenn kein Programmierlauf der Aufgabe mehr offen ist.
+- **Was er darf:** höchstens drei Sätze, was herauskam und was jetzt ansteht; das Ergebnis nicht wiederholen. Einen nächsten Schritt nur als Vorschlag (Aufgabe oder Plan, die Person nimmt an). Kein Kollegen-Fragen, kein Einstellen.
+- **Grenzen:** zählt als Schritt der Kette und zahlt die Person, die sie gestartet hat; geht auch bei voller Warteschlange wie eine Übergabe. Nie nach seinem eigenen Lauf (keine Schleife), nicht nach Stopp, nicht an der Grenze, nicht nach einem abgebrochenen Lauf, nie zweimal für denselben Moment.
+- **Einweisung angepasst:** Statt „fasst Ergebnisse nicht nachträglich zusammen“ jetzt „meldet sich einmal kurz zurück, ohne das Ergebnis neu zu schreiben“. In der App: „Herr Grau meldet sich zurück“.
+
 ## 08.12.2026 (Vorschau mit eigenem Benutzer)
 - **Sicherheitslücke geschlossen:** Eine Live-Vorschau ist Projektcode, der weiterläuft, während andere Aufträge starten. Sie lief unter demselben Benutzer wie Programmierläufe und hätte über `/proc/<pid>/root` deren Dateien lesen können, auch die ChatGPT-Anmeldung. Jetzt läuft sie als `schmaqq-live` (nur die gemeinsame Gruppe für die Arbeitskopie). Erster Schritt von Baustein F (mehrere Aufträge gleichzeitig); der Bauplan für F und D steht in der Arbeitsliste.
 

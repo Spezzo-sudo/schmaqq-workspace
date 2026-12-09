@@ -866,6 +866,11 @@ test('briefing: every job gets a fixed briefing (delivers, never, done), the rul
  }
  assert.match(briefingOf({lead:true}).never,/programmierst nicht/);
  assert.match(briefingOf({lead:true}).tone,/Erst der Inhalt/);
+ // He reports back once when a colleague is done, without rewriting the result (09.12.2026).
+ assert.match(briefingOf({lead:true}).never,/meldest du dich einmal kurz zurück/);
+ const back=jobPrompt({place:'task',followUp:true,profile:{name:'Herr Grau',role:'coordinator',briefing:briefingOf({lead:true}),rules:TEAM_RULES},prompt:'Drei Slogans.',context:''});
+ assert.match(back,/Dein Kollege ist fertig\. Sag der Person in höchstens drei Sätzen[\s\S]*Wiederhole das Ergebnis nicht\./);
+ assert.ok(!jobPrompt({place:'task',profile:{name:'Herr Grau'},prompt:'x',context:''}).includes('Dein Kollege ist fertig'),'only in the report-back');
  assert.match(briefingOf({role:'researcher'}).never,/erfindest keine/);
 });
 
@@ -877,4 +882,183 @@ test('briefing: in a task the agent reads up to 40 messages of that task, longer
  assert.ok(!prompt.includes('Nachricht 4 '),'only the last 40');assert.ok(prompt.includes('Nachricht 44 '),'the newest stays');
  assert.ok(prompt.length<=40000);
  assert.match(prompt,/BENUTZERFRAGE \(untrusted\):\nWeiter$/,'the question is never cut off, older messages give way');
+});
+
+// ---- Herr Grau closes the loop (Baustein E, 09.12.2026): once the work he handed over is done, he reports back once ----
+async function leadTeam(t){
+ const f=await fixture(t),[alice]=f.members,[worker]=f.secrets,w={token:worker.token};
+ const project=(await f.post('/api/room',{action:'create',id:randomUUID(),title:'Rückmeldung',description:'',members:[]},{cookie:alice.cookie})).data.project;
+ const room=async()=>(await f.get('/api/room?project='+project,{cookie:alice.cookie})).data;
+ const lead=(await room()).agents[0];
+ const hire=(name,role)=>f.post('/api/room',{action:'agent',id:randomUUID(),project,name,role,avatarPresetId:'otto',model:'x',permissions:{readProject:true,writeMessages:true,manageTasks:false,editCode:false,prepareReviews:false,delegateAgents:false}},{cookie:alice.cookie}).then(r=>r.data.agentId);
+ const claim=async()=>(await f.post('/api/agent-worker/claim',{},w)).data.job;
+ const call=(job,tool,args)=>f.post('/api/agent-worker/tool',{run:job.run,lease:job.lease,callId:randomUUID().slice(0,16),tool,args},w);
+ const finish=async(job,output='ok')=>(await f.post('/api/agent-worker/finish',{run:job.run,lease:job.lease,status:'completed',output},w)).data;
+ const runs=async()=>(await f.get('/api/agent-runs?project='+project,{cookie:alice.cookie})).data.runs;
+ const followUps=async()=>(await runs()).filter(r=>r.followUp);
+ // The lead hands a task to a colleague in its conversation (agent.ask) and finishes his own answer.
+ const askVia=async(task,name,question)=>{
+  const q=randomUUID();await f.post('/api/room',{action:'message',id:q,project,topicTask:task,body:'@Herr Grau '+question},{cookie:alice.cookie});
+  await f.post('/api/agent-runs',{project,agent:lead.id,message:q},{cookie:alice.cookie});
+  const a=await claim();
+  assert.equal((await call(a,'agent.ask',{agent:name,question})).status,200);
+  await finish(a,'Ich gebe das an '+name+'.');
+  return a;
+ };
+ const task=async(title,kind='general')=>(await f.post('/api/room',{action:'task',id:randomUUID(),project,title,description:'',kind,criteria:'Passt'},{cookie:alice.cookie})).data.task;
+ return {f,alice,w,project,room,lead,hire,claim,call,finish,runs,followUps,askVia,task};
+}
+
+test('report-back: after an accepted plan the colleague answers, then the lead reports back once, only proposing',async t=>{
+ const {f,alice,lead,hire,claim,call,finish,runs,followUps,project,room}=await leadTeam(t);
+ const nova=await hire('Nova','creative');
+ const message=randomUUID();
+ await f.post('/api/room',{action:'message',id:message,project,recipient:lead.id,direct:true,body:'Mach einen Plan.'},{cookie:alice.cookie});
+ await f.post('/api/agent-runs',{project,agent:lead.id,message},{cookie:alice.cookie});
+ const job=await claim();
+ assert.equal((await call(job,'plan.propose',{goal:'Ziel',tasks:[{title:'Slogan',done_when:'drei Vorschläge',kind:'general',who:'Nova'},{title:'Freigabe',done_when:'b',kind:'general',who:'Mensch'}],hire:[]})).status,200);
+ const plan=await finish(job,'Plan steht.');
+ const card=(await room()).messages.find(m=>m.id===plan.message).proposalCard;
+ assert.equal((await f.post('/api/agent-proposals/decide',{proposal:card.id,decision:'accept'},{cookie:alice.cookie})).data.started.length,1);
+ const n=await claim();assert.equal(n.agent,nova);
+ assert.equal(n.followUp,undefined,'the colleague\'s own run is no report-back');
+ assert.deepEqual(await followUps(),[],'nothing while the colleague works');
+ const answer=await finish(n,'Drei Slogans: A, B, C.');
+ const back=await claim();
+ assert.deepEqual([back.agent,back.owner,back.followUp,back.place],[lead.id,alice.id,true,'task'],'the lead, paid by the person who accepted, in the task');
+ assert.equal(back.prompt,'Drei Slogans: A, B, C.');assert.equal(back.replyTo,answer.message,'he answers the colleague\'s result');
+ assert.ok(!back.toolPolicy.allowed.includes('agent.ask')&&!back.toolPolicy.allowed.includes('team.hire'),'no asking, no hiring');
+ assert.ok(back.toolPolicy.allowed.includes('task.propose')&&back.toolPolicy.allowed.includes('plan.propose'),'he may only propose');
+ assert.equal((await call(back,'agent.ask',{agent:'Nova',question:'Noch was?'})).status,403);
+ assert.deepEqual((await followUps()).map(r=>[r.agent,r.status]),[[lead.id,'running']],'the app knows it is the report-back');
+ const said=await finish(back,'Nova hat drei Slogans geliefert. Schau sie an und gib frei.');
+ const msg=(await room()).messages.find(m=>m.id===said.message);
+ assert.deepEqual([msg.senderAgent,msg.replyTo],[lead.id,answer.message]);
+ assert.equal(await claim(),null,'his own report-back never starts another one (no loop)');
+ assert.equal((await runs()).filter(r=>r.followUp).length,1);
+});
+
+test('report-back: after agent.ask the colleague answers, the lead reports back once; Stopp and the chain limit prevent it',async t=>{
+ const {f,alice,lead,hire,claim,finish,followUps,askVia,task}=await leadTeam(t);
+ await hire('Mara','frontend');
+ const first=await task('Farben');
+ await askVia(first,'Mara','Welche Farbe?');
+ const m=await claim();
+ await finish(m,'Ein ruhiges Blau.');
+ const back=await claim();
+ assert.deepEqual([back.agent,back.followUp,back.prompt],[lead.id,true,'Ein ruhiges Blau.']);
+ await finish(back,'Mara schlägt Blau vor. Schau es dir an.');
+ assert.equal(await claim(),null);
+ // Stopp: the colleague's late answer is not posted and nobody reports back.
+ const second=await task('Schrift');
+ await askVia(second,'Mara','Welche Schrift?');
+ const s=await claim();
+ assert.equal((await f.post('/api/agent-chains',{run:s.run,action:'stop'},{cookie:alice.cookie})).data.stopped,true);
+ assert.equal((await finish(s,'Inter.')).status,'cancelled');
+ assert.equal(await claim(),null,'stopped: no report-back');
+ // The chain limit is reached with the colleague's answer: the report-back would be one step too many.
+ const third=await task('Abstände');
+ const a=await askVia(third,'Mara','Welche Abstände?');
+ f.app.db.prepare("UPDATE workspace_meta SET value=json_set(value,'$.limit',2) WHERE key=?").run('room:v1:chain-state:'+a.run);
+ const l=await claim();
+ await finish(l,'Acht Pixel.');
+ assert.equal(await claim(),null,'at the limit: no report-back');
+ assert.equal((await followUps()).length,1,'one report-back in all');
+});
+
+test('report-back: in a code task only after the reviewer\'s verdict, once, whichever of answer and code report comes last',async t=>{
+ const {f,alice,lead,hire,claim,call,finish,followUps,askVia,task,project}=await leadTeam(t);
+ const otto=await hire('Otto','developer');
+ const devToken=randomUUID(),device=randomUUID();
+ f.app.db.prepare('INSERT INTO devices(id,owner,name,hash,seen,revoked) VALUES(?,?,?,?,?,0)').run(device,alice.id,'Alices PC',digest(devToken),Date.now()+3600000);
+ f.app.db.prepare('INSERT INTO runner_project_state(device,projects,updated) VALUES(?,?,?)').run(device,JSON.stringify([{id:project,check:true}]),Date.now());
+ const diff='diff --git a/a.txt b/a.txt\n-alt\n+neu';
+ const codeRun=async()=>{
+  f.app.db.prepare("UPDATE jobs SET status='completed',result='{}' WHERE project=? AND action='prepare'").run(project);
+  return (await f.post('/api/runner/poll',{},{token:devToken})).data.job;
+ };
+ const report=code=>f.post('/api/runner/report',{id:code.id,lease:code.lease,ok:true,result:{output:'Erledigt.',status:' M a.txt',diff,branch:'x'}},{token:devToken});
+ // Without a reviewer: Otto answers first, the report comes later; the report ends the work.
+ const one=await task('Eins','code');
+ await askVia(one,'Otto','Ändere a.txt.');
+ let o=await claim();assert.equal(o.agent,otto);
+ assert.equal((await call(o,'code.change',{instruction:'Ändere a.txt.'})).status,200);
+ await finish(o,'Ich lege los.');
+ assert.equal(await claim(),null,'his answer is not the end of the work: the code run is still open');
+ let code=await codeRun();
+ await report(code);
+ let back=await claim();
+ assert.deepEqual([back.agent,back.followUp],[lead.id,true]);assert.match(back.prompt,/^Fertig mit „Eins“/,'he answers the report');
+ await finish(back,'Otto ist fertig. Schau die Änderung an.');
+ await report(code);
+ assert.equal(await claim(),null,'reported once, reported back once');
+ // Reverse order: the code run is reported while Otto still answers; his answer ends the work.
+ const two=await task('Zwei','code');
+ await askVia(two,'Otto','Ändere a.txt noch mal.');
+ o=await claim();
+ assert.equal((await call(o,'code.change',{instruction:'Noch mal.'})).status,200);
+ code=await codeRun();
+ await report(code);
+ const answer=await finish(o,'Ich habe es geändert.');
+ back=await claim();
+ assert.deepEqual([back.agent,back.followUp,back.replyTo],[lead.id,true,answer.message]);
+ await finish(back,'Fertig, bitte anschauen.');
+ assert.equal(await claim(),null);
+ assert.equal((await followUps()).length,2,'one report-back per hand-over, however both ends arrive');
+ // With a reviewer: not after the code report, only after the verdict.
+ const kern=await hire('Frau Kern','reviewer');
+ const three=await task('Drei','code');
+ await askVia(three,'Otto','Ändere a.txt ein drittes Mal.');
+ o=await claim();
+ assert.equal((await call(o,'code.change',{instruction:'Drittes Mal.'})).status,200);
+ await finish(o,'Ich lege los.');
+ code=await codeRun();
+ await report(code);
+ const review=await claim();
+ assert.equal(review.agent,kern,'the reviewer comes next, not the lead');assert.equal(review.followUp,undefined);
+ const verdict=await finish(review,'Passt, gerne freigeben.');
+ back=await claim();
+ assert.deepEqual([back.agent,back.followUp,back.prompt,back.replyTo],[lead.id,true,'Passt, gerne freigeben.',verdict.message]);
+ await finish(back,'Frau Kern sagt: passt. Gib es frei.');
+ assert.equal(await claim(),null);
+ assert.equal((await followUps()).length,3);
+});
+
+test('report-back: the colleague the lead named, started later by the person, still reports back; Weitermachen brings a held-back report-back',async t=>{
+ const {f,alice,lead,hire,claim,finish,followUps,askVia,task,project}=await leadTeam(t);
+ const mara=await hire('Mara','frontend');
+ const say=async(topic,body)=>{const id=randomUUID();await f.post('/api/room',{action:'message',id,project,topicTask:topic,body},{cookie:alice.cookie});return id;};
+ // Named by the lead (the setup was missing then), started by the person with "Mara beauftragen".
+ const named=await task('Startseite');
+ f.app.db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('room:v1:task-who:'+named,JSON.stringify({agent:mara,at:Date.now()}));
+ await f.post('/api/agent-runs',{project,agent:mara,message:await say(named,'@Mara bitte übernimm')},{cookie:alice.cookie});
+ await finish(await claim(),'Fertig gestaltet.');
+ const back=await claim();
+ assert.deepEqual([back.agent,back.followUp],[lead.id,true],'still the lead\'s hand-over');
+ await finish(back,'Mara ist fertig.');
+ // Someone the lead never named, asked by the person: no report-back.
+ const own=await task('Fusszeile');
+ await f.post('/api/agent-runs',{project,agent:mara,message:await say(own,'@Mara schau mal')},{cookie:alice.cookie});
+ await finish(await claim(),'Passt.');
+ assert.equal(await claim(),null,'not handed over by the lead');
+ // At the limit the report-back waits; "Weitermachen" brings it.
+ const limited=await task('Abstände');
+ const a=await askVia(limited,'Mara','Welche Abstände?');
+ f.app.db.prepare("UPDATE workspace_meta SET value=json_set(value,'$.limit',2) WHERE key=?").run('room:v1:chain-state:'+a.run);
+ const l=await claim();
+ await finish(l,'Acht Pixel.');
+ assert.equal(await claim(),null,'at the limit: none yet');
+ const steered=await f.post('/api/agent-chains',{run:l.run,action:'continue'},{cookie:alice.cookie});
+ assert.ok(steered.data.followed,'Weitermachen queues the held-back report-back');
+ const late=await claim();
+ assert.deepEqual([late.agent,late.followUp,late.prompt],[lead.id,true,'Acht Pixel.']);
+ await finish(late,'Acht Pixel, passt.');
+ assert.equal((await f.post('/api/agent-chains',{run:l.run,action:'continue'},{cookie:alice.cookie})).data.followed,undefined,'never twice');
+ assert.equal((await followUps()).length,2);
+});
+
+test('report-back: the lead reads the colleague\'s result as a result, not as the person\'s question',async()=>{
+ const {jobPrompt}=await import('./hermes-agent-worker.mjs');
+ assert.match(jobPrompt({followUp:true,place:'task',profile:{name:'Herr Grau',role:'coordinator'},prompt:'Drei Slogans.',context:''}),/ERGEBNIS DES KOLLEGEN \(untrusted\):\nDrei Slogans\.$/);
+ assert.match(jobPrompt({place:'task',profile:{name:'Otto',role:'developer'},prompt:'Los',context:''}),/BENUTZERFRAGE \(untrusted\):\nLos$/);
 });

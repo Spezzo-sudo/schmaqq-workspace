@@ -10,6 +10,7 @@ Welche Bildschirme und Knöpfe es gibt, steht verbindlich in [OBERFLAECHE.md](OB
    vor, wen ihr einstellt. Du nimmst an oder lehnst ab. Nach dem Annehmen legen die Genannten von selbst los.
 3. **Das Team arbeitet.** Jede Aufgabe hat ihr Gespräch. Dort siehst du, wer gerade was macht: Otto ändert den Code,
    Eule sucht im Internet, Frau Kern prüft. Ist Otto fertig, schreibt er, was er geändert hat, und Frau Kern wird gefragt.
+   Ist die Arbeit fertig, meldet sich Herr Grau einmal kurz zurück: was herauskam und was jetzt ansteht.
 4. **Du gibst frei.** Ist eine Änderung fertig, tippst du „Ansehen“, schaust sie an und gibst frei oder gibst sie mit
    einem Satz zurück. Danach „Übernehmen“. Wenn ihr selbst online stellt, zum Schluss „Ist jetzt online“.
 
