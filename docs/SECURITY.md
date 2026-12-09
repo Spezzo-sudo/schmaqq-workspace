@@ -1,4 +1,4 @@
-# Sicherheit – wer hereinkommt und was er darf (Stand 08.11.2026)
+# Sicherheit – wer hereinkommt und was er darf (Stand 09.12.2026)
 
 ## Zugang nur mit Einladung
 - Keine freie Registrierung. Ein Konto entsteht nur mit Einladungslink (auch bei „Mit ChatGPT anmelden“,
@@ -13,7 +13,12 @@
 
 ## Anmeldename und Passwort
 - Neue Konten und Einladungen brauchen eine E-Mail-Adresse. Alte Anmeldenamen bleiben bis zur Umstellung gültig.
-- Passwort ändern (Mein Konto): altes Passwort nötig, andere Anmeldungen enden, Versuche gebremst.
+- Passwort ändern (Mein Konto): altes Passwort nötig, andere Anmeldungen enden, verbundene Rechner und KI-Assistenten
+  müssen sich neu verbinden (der vom Betreiber markierte Server-Worker läuft weiter), Versuche gebremst.
+- Anmelden mit unbekannter E-Mail dauert genauso lange wie mit falschem Passwort (Platzhalter-Hash): die Antwortzeit
+  verrät nicht, welche Konten es gibt.
+- Sitzungscookie über HTTPS: `__Host-studio_session` (nur dieser Host, nur HTTPS, HttpOnly, SameSite=Strict).
+  Abgelaufene Anmeldungen, Assistenten-Schlüssel und Anmeldeversuche löscht Studio einmal täglich.
 - Bei vergessenem Passwort verschickt Studio einen einmaligen Link an die E-Mail-Adresse des Kontos. Der Inhaber bekommt keinen Link. Vor dem Onlinestellen den Versand einrichten und prüfen.
   Verbundene Rechner bleiben verbunden (Vergessen ist keine Kompromittierung); beim Mail-Weg „Passwort vergessen“
   werden sie weiterhin getrennt.
@@ -27,6 +32,16 @@ wieder anmelden (auch nicht über „Passwort vergessen“). Code: `selfhost/tea
 - Eine Studio-App; jedes Mitglied gibt eigene Repos frei (App für alle Konten installierbar, Repos bleiben privat).
 - Studio nutzt nur Installationen, die über Studio registriert wurden oder dem App-Besitzer gehören
   (`installationFor` in `selfhost/github-app.mjs`). Schlüssel gelten je ein Repo und kurz.
+- **Regel „Zugang gehört zum Projekt“** (`authorize` in `selfhost/github-app.mjs`, seit 09.12.2026): Ein Schlüssel
+  gibt es nur für das Repository, das im Projekt eingetragen ist, und nur wenn die Person, die es eingetragen hat,
+  1. das Projekt jetzt leitet (Admin) und
+  2. die GitHub-Installation dieses Repositorys selbst über Studio freigegeben hat – oder der Studio-Inhaber ist
+     (er hält den Schlüssel der App ohnehin; Installationen auf seinem Konto aus der Zeit vor der Registrierung zählen als seine).
+  Wer ein fremdes privates Repository im eigenen Projekt einträgt, bekommt nichts, auch nicht, wenn er den Besitzer als
+  Admin dazuholt. Gilt für alle Wege: Server-Worker-Aufträge, Pull Requests, „Neu anfangen“, Zugriffsprüfung.
+  Die Repository-Auswahl zeigt nur eigene Freigaben (dem Inhaber alle).
+- Den Schlüssel bekommt nur der Server-Worker, und Server-Worker ist nur, wen der Betreiber markiert hat
+  (`node selfhost/server-worker.mjs grant|revoke <Geräte-ID>`). Was ein Runner über sich meldet, zählt dafür nicht.
 - Änderungen kommen als Pull Request. Hauptzweig auf GitHub schützen; Studio warnt sonst.
 
 ## Rollen pro Projekt (`selfhost/project-roles.mjs`)
@@ -38,12 +53,24 @@ wieder anmelden (auch nicht über „Passwort vergessen“). Code: `selfhost/tea
   Freigaben (`code_reviews`, `reviewState`) und frühere Ansicht `/api/workspace`. Projekte ohne Rollen-Eintrag: alle entwickeln und prüfen.
 - Noch offen: Projekte vor Nicht-Mitgliedern verbergen (heute sehen alle Mitglieder alle Projekte).
 
+## Browser
+- App-Antworten: Content-Security-Policy (`default-src 'self'`, Skripte und Styles nur aus eigenen Dateien, Bilder auch
+  `data:`/`blob:`, `frame-ancestors 'none'`, `base-uri 'none'`, Formulare nur zu Studio und zu `https://github.com`
+  für die einmalige App-Anlage), HSTS ein Jahr mit `includeSubDomains` (gilt nur unterhalb von studio.schmaqq.com;
+  die Vorschau ist ein eigener Host mit eigenem HSTS). Die Zustimmungsseite für KI-Assistenten hat eine eigene, strengere CSP.
+- GET-Anfragen ändern nichts auf GitHub; Pull Requests öffnet nur ein POST (oder die Freigabe).
+- Archivierte Projekte sind an allen Schreibwegen gesperrt, bis die Projektleitung sie wiederherstellt.
+
 ## Fremder Code auf dem Server (Tests, Vorschau)
 Läuft im Server-Worker: eigener Benutzer `schmaqq-worker`, keine Rechte/Capabilities, Dateisystem schreibgeschützt
 ausser dem Worker-Laufwerk, jeder Job als eigene systemd-Einheit (2 GB Speicher, 1,5 CPU, 256 Prozesse, Zeitlimit),
 Internet nur über Allowlist-Proxy. Siehe `selfhost/deploy/worker/README.md`.
+Live-Vorschau: nur auf Ports 3000–3999 der Vorschau-Adresse, nur von einem vom Betreiber markierten Server-Worker;
+bei jeder Anfrage erneut geprüft. So wird die öffentliche Vorschau nie zum Weg zu anderen Diensten des Servers.
 
 ## Offen
+0. Ein neu eingerichteter Server-Worker (`configure-worker.sh`) braucht nach der Registrierung noch einmal
+   `node selfhost/server-worker.mjs grant <Geräte-ID>`, bis `register-worker.mjs` das selbst erledigt.
 1. Projekte vor Mitgliedern ohne Rolle verbergen (Rollen für Aktionen gibt es seit PR #65).
 2. Zwei-Faktor-Anmeldung.
 3. Hermes hat Root über Telegram – einschränken oder begründen (PLAN.md, Etappe 0).
