@@ -11,7 +11,7 @@ import http from 'node:http';
 import net from 'node:net';
 import {spawn} from 'node:child_process';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
-import {readFileSync,realpathSync,existsSync,statSync,mkdirSync,rmSync,lstatSync} from 'node:fs';
+import {readFileSync,realpathSync,existsSync,statSync,mkdirSync,rmSync,lstatSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {findPrograms} from '../../project-plan.mjs';
@@ -52,6 +52,17 @@ export function codexHome(root,member){
  if(path.dirname(home)!==root)throw fail(400,'invalid member');
  if(existsSync(home)&&!lstatSync(home).isDirectory())throw fail(409,'member folder is not a directory');
  return home;
+}
+
+/** Before each code run the member's folder holds only the sign-in (auth.json). Codex's own settings come from fixed
+ * arguments; a run that was talked into writing config.toml, AGENTS.md, skills, rules or MCP servers into the folder
+ * would otherwise steer every later run of that member. Links are removed as links, never followed. */
+export function scrubCodexHome(home){
+ for(const name of readdirSync(home)){
+  const entry=path.join(home,name);
+  if(name==='auth.json'&&lstatSync(entry).isFile())continue;
+  rmSync(entry,{recursive:true,force:true});
+ }
 }
 
 /** The copy must be a direct child of the worktrees root (after resolving links). */
@@ -128,7 +139,7 @@ export function createJobLauncher({root,key,run=(file,args)=>spawn(file,args,{st
  stopAllLive=()=>new Promise(r=>{const c=spawn('systemctl',['stop','schmaqq-live-*.service'],{stdio:'ignore'});c.on('close',()=>r());c.on('error',()=>r());}),
  waitPort=waitForPort,readyMs=90000,maxBody=200000,log=m=>console.error(m),
  codexRoot=CODEX_ROOT,codexBin=CODEX_BIN,exists=existsSync,
- makeHome=home=>mkdirSync(home,{recursive:false,mode:0o770}),removeHome=home=>rmSync(home,{recursive:true,force:true})}={}){
+ makeHome=home=>mkdirSync(home,{recursive:false,mode:0o770}),removeHome=home=>rmSync(home,{recursive:true,force:true}),scrubHome=scrubCodexHome}={}){
  if(typeof key!=='string'||key.length<32)throw new Error('Launcher key missing.');
  const expected=Buffer.from(key);
  let busy=false,live=null;
@@ -181,6 +192,7 @@ export function createJobLauncher({root,key,run=(file,args)=>spawn(file,args,{st
      // Only a member who signed in runs code, and only in a copy of the job area.
      if(!exists(home))throw fail(409,'not signed in');
      workDir=checkJobDirectory(root,body.dir);argv=codexExecArgv(codexBin,workDir,body.prompt,{model:body.model,effort:body.effort});
+     try{scrubHome(home);}catch{throw fail(500,'could not prepare sign-in folder');}
     }else{
      if(!exists(home))makeHome(home);
      argv=[codexBin,...mode.args];
