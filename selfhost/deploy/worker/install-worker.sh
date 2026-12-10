@@ -102,8 +102,10 @@ systemctl daemon-reload
 systemctl enable schmaqq-worker-egress.service >/dev/null
 systemctl restart schmaqq-worker-egress.service
 # The proxy needs a moment to listen; the worker and the probe must not start before.
-for i in $(seq 1 40); do ss -ltn | grep -q '127.0.0.60:3128' && break; sleep 0.25; done
+# Two listeners: 127.0.0.60 for jobs and the worker, 127.0.0.61 only for Codex units (narrow list).
+for i in $(seq 1 40); do ss -ltn | grep -q '127.0.0.60:3128' && ss -ltn | grep -q '127.0.0.61:3128' && break; sleep 0.25; done
 ss -ltn | grep -q '127.0.0.60:3128' || { echo "Egress proxy did not start." >&2; exit 1; }
+ss -ltn | grep -q '127.0.0.61:3128' || { echo "Egress proxy for Codex did not start." >&2; exit 1; }
 
 # 6. Job launcher (stage 1): key readable by the worker only, never by jobs.
 CONF=/etc/schmaqq-worker

@@ -9,12 +9,12 @@ const unavailable=reason=>({revision:null,observedAt:Date.now(),reason});
 // Git supplies tracked + nonignored untracked inputs. No filters, diff drivers,
 // hooks, file contents or filenames are sent to the server. Ignored inputs and
 // dependencies are outside this source snapshot, not a reproducible build claim.
-export async function sourceRevision(directory,{signal}={}){
+export async function sourceRevision(directory,{signal,gitArgs=[],env}={}){
  try{
   const root=realpathSync(directory),hash=createHash('sha256');let total=0;
   const git=async(...args)=>{
    let parts=[],size=0;
-   await command(['git','-c','core.fsmonitor=false',...args],root,{signal,timeout:20000,onStdout:b=>{size+=b.length;if(size<=2000000)parts.push(b);}});
+   await command(['git','-c','core.fsmonitor=false',...gitArgs,...args],root,{signal,timeout:20000,...(env?{env:{...process.env,...env}}:{}),onStdout:b=>{size+=b.length;if(size<=2000000)parts.push(b);}});
    if(size>2000000)throw Error('limit');return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts));
   };
   const head=await git('rev-parse','HEAD'),listing=await git('ls-files','--cached','--others','--exclude-standard','-z');

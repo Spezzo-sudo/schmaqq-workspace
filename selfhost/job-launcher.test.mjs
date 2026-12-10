@@ -178,3 +178,12 @@ test('a live preview runs as its own user, never as the user of code runs (no re
  assert.ok(job.includes('User=schmaqq-job')&&codex.includes('User=schmaqq-job'));
  assert.ok(!live.includes('User=schmaqq-job'));
 });
+
+test('a Codex unit reaches only the narrow Codex listener (127.0.0.61), never the normal proxy with GitHub and npm',()=>{
+ const props=a=>a.filter((x,i)=>a[i-1]==='-p'),env=a=>a.filter((x,i)=>a[i-1]==='-E');
+ const run=jobUnitArgs({unit:'schmaqq-job-c',dir:'/w',argv:['/usr/bin/true'],timeoutMs:600000,network:'proxy',codexHome:'/var/lib/schmaqq-worker/codex/m',workDir:'/var/lib/schmaqq-worker/state/worktrees/k'});
+ assert.ok(props(run).includes('IPAddressAllow=127.0.0.61/32')&&!props(run).some(p=>p.includes('127.0.0.60')),'only the Codex listener');
+ assert.ok(env(run).includes('HTTPS_PROXY=http://127.0.0.61:3128')&&!env(run).some(e=>e.includes('127.0.0.60')));
+ const job=jobUnitArgs({unit:'schmaqq-job-d',dir:'/var/lib/schmaqq-worker/state/worktrees/k',argv:['/usr/bin/true'],timeoutMs:600000});
+ assert.ok(props(job).includes('IPAddressAllow=127.0.0.60/32')&&env(job).includes('HTTPS_PROXY=http://127.0.0.60:3128'),'normal jobs keep the normal proxy');
+});

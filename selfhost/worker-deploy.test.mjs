@@ -102,3 +102,13 @@ test('a server-kind runner receives auto-placed jobs and really executes prepare
   runner.close();
  }finally{await new Promise(r=>app.server.close(r));app.db.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('the egress service opens the narrow Codex listener and the install waits for both listeners',()=>{
+ const egress=readFileSync(path.join(here,'deploy','worker','schmaqq-worker-egress.service'),'utf8');
+ assert.match(egress,/^Environment=EGRESS_LISTEN=127\.0\.0\.60:3128$/m);
+ assert.match(egress,/^Environment=EGRESS_CODEX_LISTEN=127\.0\.0\.61:3128$/m);
+ const install=readFileSync(path.join(here,'deploy','worker','install-worker.sh'),'utf8');
+ assert.match(install,/grep -q '127\.0\.0\.61:3128' \|\| \{ echo "Egress proxy for Codex did not start\."/);
+ // The worker itself never needs the Codex listener: only Codex units started by the launcher use it.
+ assert.ok(!values('IPAddressAllow').join(' ').includes('127.0.0.61'));
+});
