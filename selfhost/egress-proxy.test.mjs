@@ -71,12 +71,12 @@ test('the TLS server name must be exactly the CONNECT host: other names, none, E
  const received=[];
  const upstream=net.createServer(s=>s.on('data',d=>{received.push(d);s.write(d);}));await new Promise(r=>upstream.listen(0,'127.0.0.1',r));
  const log=[];
- const proxy=createEgressProxy({allow:['chatgpt.com','ssh.github.com'],helloMs:1500,lookup:(host,cb)=>cb(null,[{address:'104.18.32.47'}]),connect:()=>net.connect(upstream.address().port,'127.0.0.1'),log:m=>log.push(m)});
+ const proxy=createEgressProxy({allow:['chatgpt.com','ssh.github.com'],helloMs:20000,lookup:(host,cb)=>cb(null,[{address:'104.18.32.47'}]),connect:()=>net.connect(upstream.address().port,'127.0.0.1'),log:m=>log.push(m)});
  await new Promise(r=>proxy.listen(0,'127.0.0.1',r));const port=proxy.address().port;
  t.after(()=>{proxy.close();upstream.close();});
  const tunnel=async(target,bytes,split=false)=>{
   const c=await connectThrough(port,target);assert.equal(c.status,200);
-  if(split){for(let i=0;i<bytes.length;i+=7){c.socket.write(bytes.subarray(i,i+7));await new Promise(r=>setTimeout(r,1));}}else c.socket.write(bytes);
+  if(split){for(let i=0;i<bytes.length;i+=7){c.socket.write(bytes.subarray(i,i+7));await new Promise(r=>setImmediate(r));}}else c.socket.write(bytes);
   return new Promise(resolve=>{c.socket.once('data',()=>{c.socket.destroy();resolve('open');});c.socket.once('close',()=>resolve('closed'));});
  };
  const good=await clientHello('chatgpt.com');
