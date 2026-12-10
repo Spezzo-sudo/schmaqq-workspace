@@ -75,6 +75,9 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   const installation=await call('GET',`/app/installations/${id}`,{bearer:await appJwt()});
   const login=installation?.account?.login;
   if(installation?.id!==id||typeof login!=='string'||!/^[-a-zA-Z0-9]{1,100}$/.test(login))throw fail(409,'GitHub hat die Installation nicht bestätigt.');
+  // Never overwritten: an existing entry stays with whoever registered it (09.12.2026, Stufe 2).
+  const existing=installations()[String(id)];
+  if(existing){if(existing.addedBy!==member)throw fail(409,'Diese GitHub-Installation ist in Studio bereits eingetragen.');return {id,account:existing.account};}
   storeMetadata(db,'github-app:v1:installations',{...installations(),[id]:{account:login,addedBy:member,added:now()}});
   return {id,account:login};
  }
@@ -83,7 +86,7 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   let installation;
   try{installation=await call('GET',`/repos/${repository}/installation`,{bearer:await appJwt()});}
   catch(e){if(e.githubStatus===404)throw fail(409,'Studio hat noch keinen Zugriff auf dieses Repository. In GitHub bei der Studio-App das Repository hinzufügen.');throw e;}
-  // The app can be installed by any GitHub account. Studio only works with installations a Studio member
+  // The app can be installed by any GitHub account. Studio only works with installations the Studio owner
   // registered through Studio, or with the account that owns the app (installations from before this rule).
   const owner=credentials()?.owner,login=installation?.account?.login;
   const known=Object.hasOwn(installations(),String(installation?.id))||(typeof owner==='string'&&typeof login==='string'&&owner.toLowerCase()===login.toLowerCase());
@@ -91,19 +94,22 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   return installation;
  }
  /** Who gave Studio access to this installation: the member who registered it through Studio, or, for an
-  * installation on the app owner's own account from before registration existed, the Studio owner. */
+  * installation on the app owner's own account from before registration existed, the Studio owner.
+  * Only the Studio owner registers installations (10.12.2026); entries by anyone else no longer count. */
+ const ownerIds=()=>db.prepare("SELECT id FROM members WHERE role='owner'").all().map(m=>m.id);
  function registrarsOf(installation){
   const entry=installations()[String(installation.id)];
-  if(entry)return typeof entry.addedBy==='string'?[entry.addedBy]:[];
-  return db.prepare("SELECT id FROM members WHERE role='owner'").all().map(m=>m.id);
+  if(entry)return typeof entry.addedBy==='string'&&ownerIds().includes(entry.addedBy)?[entry.addedBy]:[];
+  return ownerIds();
  }
  /**
   * Repository access belongs to a project (09.12.2026, Sicherheitsprüfung Stufe 2). Studio hands out a token
   * for a repository only when
   *  - it is exactly the repository set in this project, and
   *  - the person who set it is (still) admin of this project, and
-  *  - that person registered the GitHub installation of the repository (gave Studio the access on GitHub
-  *    themselves), or is the Studio owner (who holds the app's key anyway).
+  *  - the installation was registered by the Studio owner (only the owner registers installations), and
+  *  - that person registered it, or is the Studio owner (who holds the app's key anyway). In effect: only
+  *    repositories the owner entered in a project they lead get a token.
   * Setting someone else's repository in an own project, or adding the person who registered it as admin
   * of an own project, gives no access.
   */
@@ -114,6 +120,7 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   const setterId=meta.repositoryBy??meta.updatedBy??meta.createdBy;
   const setter=typeof setterId==='string'?db.prepare('SELECT id,role FROM members WHERE id=?').get(setterId):null;
   if(!setter||!can(db,setter,project,'admin'))throw fail(409,'Die Person, die das Repository im Projekt eingetragen hat, leitet das Projekt nicht mehr. Die Projektleitung trägt es bitte neu ein.');
+  if(!registrarsOf(installation).length)throw fail(409,'Diese GitHub-Freigabe hat nicht der Inhaber von Studio eingetragen. Die GitHub-Verbindung richtet der Inhaber von Studio ein.');
   if(setter.role!=='owner'&&!registrarsOf(installation).includes(setter.id))throw fail(409,'Studio darf dieses Repository für das Projekt nicht nutzen: Eingetragen hat es jemand, der Studio auf GitHub keinen Zugriff darauf gegeben hat. Wer das Repository auf GitHub freigegeben hat, trägt es als Projektleitung selbst ein.');
  }
  /**
@@ -134,8 +141,17 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
  /** Repositories a person can connect: those of installations they registered (the Studio owner: all). */
  async function repositories(member){
   const result=[];
-  for(const [id,entry] of Object.entries(installations())){
-   if(member?.role!=='owner'&&entry.addedBy!==member?.id)continue;
+  // Members see only the repositories of projects they can view, without asking GitHub.
+  if(member?.role!=='owner'){
+   const seen=new Set();
+   for(const row of db.prepare("SELECT key,value FROM workspace_meta WHERE key LIKE 'room:v1:project:%'").all()){
+    const project=row.key.slice('room:v1:project:'.length);let meta;try{meta=JSON.parse(row.value);}catch{continue;}
+    const repository=projectRepository(meta);
+    if(repository&&!seen.has(repository.toLowerCase())&&can(db,member,project,'view')){seen.add(repository.toLowerCase());result.push({repository,private:true,base:typeof meta.base==='string'?meta.base:'main'});}
+   }
+   return result.sort((a,b)=>a.repository.localeCompare(b.repository));
+  }
+  for(const id of Object.keys(installations())){
    const created=await call('POST',`/app/installations/${id}/access_tokens`,{bearer:await appJwt(),body:{permissions:{metadata:'read'}}});
    for(let page=1;page<=10;page++){
     const list=await call('GET',`/installation/repositories?per_page=100&page=${page}`,{bearer:created.token});
@@ -156,8 +172,10 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   return {
    configured:!!c,
    canCreate:!c&&member.role==='owner',
-   manageUrl:c?`${web}/apps/${c.slug}`:null,
-   installations:Object.entries(list).map(([id,v])=>({id:Number(id),account:v.account}))
+   // Installation ids and account names only for the owner, who alone adds installations.
+   canInstall:!!c&&member.role==='owner',
+   manageUrl:c&&member.role==='owner'?`${web}/apps/${c.slug}`:null,
+   installations:member.role==='owner'?Object.entries(list).map(([id,v])=>({id:Number(id),account:v.account})):[]
   };
  }
  // Browser redirects from github.com are cross-site, so the Strict session cookie is absent there.
@@ -185,6 +203,7 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
   return {browser,action:`${web}/settings/apps/new?state=${encodeURIComponent(state)}`,manifest:JSON.stringify(githubAppManifest(origin))};
  }
  function startInstallation(member,returnTo){
+  if(member.role!=='owner')throw fail(403,'Die GitHub-Verbindung richtet der Inhaber von Studio ein.');
   const c=credentials();if(!c)throw fail(409,'Die GitHub-App ist noch nicht eingerichtet.');
   const {state,browser}=attempt(member,'install',returnTo);
   return {browser,url:`${web}/apps/${c.slug}/installations/new?state=${encodeURIComponent(state)}`};
@@ -202,6 +221,7 @@ export function createGithubApp({db,origin,credentialsFile,api='https://api.gith
  }
  async function finishInstallation(state,browser,installation){
   const {member,returnTo}=claim(state,browser,'install');
+  if(member.role!=='owner')throw Object.assign(fail(403,'owner'),{returnTo});
   try{return {...await addInstallation(installation,member.id),returnTo};}catch(e){throw Object.assign(e,{returnTo});}
  }
 

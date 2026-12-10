@@ -11,7 +11,7 @@ export function createConnectionRoutes({db,origin,sessionCookie,sessionToken,use
  const callback=origin+'/api/connections/github/callback',cookieName=sessionCookie+'_github';
  const cookie=(req,name)=>req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1);
  // The session cookie (with its __Host- name over HTTPS) is read by the host server.
- const sessionOf=sessionToken??(req=>sessionOf(req));
+ const sessionOf=sessionToken??(req=>cookie(req,sessionCookie));
  const binding=(value,age)=>`${cookieName}=${value}; Path=/api/connections/github; HttpOnly; SameSite=Lax; Max-Age=${age}${origin.startsWith('https:')?'; Secure':''}`;
  db.exec(`CREATE TABLE IF NOT EXISTS github_connections(member TEXT PRIMARY KEY REFERENCES members(id),subject TEXT NOT NULL UNIQUE,login TEXT NOT NULL,verified INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS github_attempts(hash TEXT PRIMARY KEY,browser TEXT NOT NULL,member TEXT NOT NULL REFERENCES members(id),session_hash TEXT NOT NULL,verifier TEXT NOT NULL,expires INTEGER NOT NULL,claimed INTEGER NOT NULL DEFAULT 0);`);

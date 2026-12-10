@@ -29,17 +29,20 @@ offene Vorschläge zurückgezogen. Das Konto bleibt als Autor von Nachrichten/Au
 wieder anmelden (auch nicht über „Passwort vergessen“). Code: `selfhost/team-access.mjs`.
 
 ## GitHub
-- Eine Studio-App; jedes Mitglied gibt eigene Repos frei (App für alle Konten installierbar, Repos bleiben privat).
-- Studio nutzt nur Installationen, die über Studio registriert wurden oder dem App-Besitzer gehören
-  (`installationFor` in `selfhost/github-app.mjs`). Schlüssel gelten je ein Repo und kurz.
-- **Regel „Zugang gehört zum Projekt“** (`authorize` in `selfhost/github-app.mjs`, seit 09.12.2026): Ein Schlüssel
-  gibt es nur für das Repository, das im Projekt eingetragen ist, und nur wenn die Person, die es eingetragen hat,
-  1. das Projekt jetzt leitet (Admin) und
-  2. die GitHub-Installation dieses Repositorys selbst über Studio freigegeben hat – oder der Studio-Inhaber ist
-     (er hält den Schlüssel der App ohnehin; Installationen auf seinem Konto aus der Zeit vor der Registrierung zählen als seine).
-  Wer ein fremdes privates Repository im eigenen Projekt einträgt, bekommt nichts, auch nicht, wenn er den Besitzer als
-  Admin dazuholt. Gilt für alle Wege: Server-Worker-Aufträge, Pull Requests, „Neu anfangen“, Zugriffsprüfung.
-  Die Repository-Auswahl zeigt nur eigene Freigaben (dem Inhaber alle).
+- Eine Studio-App. **Nur der Studio-Inhaber** verbindet GitHub: er legt die App an und trägt Installationen ein
+  (seit 10.12.2026; Mitglieder sehen „Die GitHub-Verbindung richtet der Inhaber von Studio ein.“). Ein eingetragener
+  Eintrag wird nie überschrieben. Installations-Nummern und Kontonamen sieht nur der Inhaber; Mitglieder sehen nur,
+  ob GitHub eingerichtet ist, und die Repositorys der Projekte, die sie sehen dürfen.
+- Studio nutzt nur Installationen, die der Inhaber über Studio eingetragen hat oder die dem App-Besitzer gehören
+  (`installationFor`, `registrarsOf` in `selfhost/github-app.mjs`). Früher von Mitgliedern eingetragene Installationen
+  zählen nicht mehr. Schlüssel gelten je ein Repo und kurz.
+- **Regel „Zugang gehört zum Projekt“** (`authorize` in `selfhost/github-app.mjs`): Ein Schlüssel gibt es nur für das
+  Repository, das im Projekt eingetragen ist, wenn die Installation vom Inhaber eingetragen wurde und die Person, die
+  das Repository im Projekt eingetragen hat, das Projekt jetzt leitet und diese Installation eingetragen hat bzw. der
+  Inhaber ist. Praktisch: Nur Repositorys, die der Inhaber in einem Projekt einträgt, das er leitet, bekommen Zugang.
+  Wer ein fremdes privates Repository im eigenen Projekt einträgt, bekommt nichts, auch nicht, wenn er den Inhaber als
+  Admin dazuholt oder eine fremde Installations-Nummer meldet. Gilt für alle Wege: Server-Worker-Aufträge,
+  Pull Requests, „Neu anfangen“, Zugriffsprüfung.
 - Den Schlüssel bekommt nur der Server-Worker, und Server-Worker ist nur, wen der Betreiber markiert hat
   (`node selfhost/server-worker.mjs grant|revoke <Geräte-ID>`). Was ein Runner über sich meldet, zählt dafür nicht.
 - Änderungen kommen als Pull Request. Hauptzweig auf GitHub schützen; Studio warnt sonst.

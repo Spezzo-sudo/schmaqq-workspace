@@ -18,7 +18,7 @@ export function createOidcRoutes({db,origin,sessionCookie,sessionToken,user,sess
  CREATE TABLE IF NOT EXISTS oidc_identities(issuer TEXT NOT NULL,client TEXT NOT NULL,subject TEXT NOT NULL,member TEXT NOT NULL REFERENCES members(id),PRIMARY KEY(issuer,client,subject),UNIQUE(issuer,client,member));`);
  const cookie=(req,name)=>req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1);
  // The session cookie (with its __Host- name over HTTPS) is read by the host server.
- const sessionOf=sessionToken??(req=>sessionOf(req));
+ const sessionOf=sessionToken??(req=>cookie(req,sessionCookie));
  const bindingCookie=(value,age)=>`${cookieName}=${value}; Path=/api/auth/provider; HttpOnly; SameSite=Lax; Max-Age=${age}${origin.startsWith('https:')?'; Secure':''}`;
  return async({route,method,req,res,url,send})=>{
   if(route==='/api/auth/providers'&&method==='GET'){

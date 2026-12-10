@@ -2,6 +2,11 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 10.12.2026 (Sicherheitsprüfung Stufe 2, Nachbesserung)
+- **GitHub verbindet nur der Inhaber:** Installationen trägt nur der Studio-Inhaber ein; ein Eintrag wird nie überschrieben. Vorher konnte ein Mitglied im eigenen Installationsablauf eine fremde Installations-Nummer melden und so den Eintrag übernehmen. Nummern und Kontonamen sieht nur der Inhaber. Schlüssel gibt es nur für Installationen des Inhabers und Repositorys, die er in einem Projekt einträgt, das er leitet.
+- **Neue Server-Worker:** `register-worker.mjs` markiert das registrierte Gerät gleich als Server-Worker; die Anzeige stimmt sofort.
+- **Altes Sitzungscookie nur bis 17.12.2026:** Danach liest Studio nur noch `__Host-studio_session`; Abmelden löscht das alte Cookie auch für schmaqq.com.
+
 ## 09.12.2026 (Sicherheitsprüfung Stufe 2)
 - **Server-Status vergibt nur der Betreiber:** Ein Runner kann „server“ melden, zählt aber nur dann als Server-Worker, wenn der Betreiber das Gerät markiert hat (`node selfhost/server-worker.mjs grant <Geräte-ID>`). Alle anderen gelten als PC: kein GitHub-App-Schlüssel, keine Live-Vorschau, keine Team-Werkstatt. Der bestehende Server-Worker (Gerät des Studio-Inhabers, das schon „server“ meldet) wird beim ersten Start einmal übernommen, ohne Handgriff. Wird ein Gerät gesperrt, verliert es den Status.
 - **GitHub-Zugang gehört zum Projekt:** Einen Schlüssel gibt es nur für das Repository, das im Projekt eingetragen ist, und nur wenn die Person, die es eingetragen hat, das Projekt leitet und Studio auf GitHub selbst Zugriff darauf gegeben hat (oder der Studio-Inhaber ist). Ein fremdes Repository im eigenen Projekt eintragen oder dessen Besitzer als Admin dazuholen bringt nichts. Die Repository-Auswahl zeigt nur eigene Freigaben (dem Inhaber alle).
