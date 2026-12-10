@@ -44,6 +44,12 @@ systemctl start schmaqq-studio-worker-probe; journalctl -u schmaqq-studio-worker
 systemctl enable --now schmaqq-studio-worker
 ```
 
+Server-Status: `configure-worker.sh` registriert das Gerät über `register-worker.mjs`, und das markiert es
+gleich als Server-Worker. Was ein Runner selbst meldet („server“), zählt nicht; nur markierte Geräte
+bekommen GitHub-App-Schlüssel und Live-Vorschau. Ein anderes Gerät markiert der Betreiber von Hand:
+`sudo -u schmaqq-studio env STUDIO_DATA_DIR=/var/lib/schmaqq-studio node selfhost/server-worker.mjs grant <Geräte-ID>`
+(`revoke` nimmt den Status zurück).
+
 Abschalten: `systemctl disable --now schmaqq-studio-worker` und das Gerät in Studio widerrufen.
 
 ## Echtes GitHub-Projekt anbinden (ohne neues Konto)

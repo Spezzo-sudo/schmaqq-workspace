@@ -30,8 +30,15 @@ export function isServerWorker(db,deviceId){return !!metadata(db,serverWorkerKey
 export function grantServerWorker(db,deviceId,{by='operator',now=Date.now()}={}){
  if(!db.prepare('SELECT id FROM devices WHERE id=? AND revoked=0').get(deviceId))throw fail(404,'Gerät nicht gefunden.');
  storeMetadata(db,serverWorkerKey(deviceId),{by,granted:now});
+ // A runner that already reported "server" shows as server right away, not only after its next report.
+ const host=metadata(db,hostKey(deviceId));
+ if(host?.claimed==='server'){const {claimed,...rest}=host;storeMetadata(db,hostKey(deviceId),{...rest,kind:'server'});}
 }
-export function revokeServerWorker(db,deviceId){db.prepare('DELETE FROM workspace_meta WHERE key=?').run(serverWorkerKey(deviceId));}
+export function revokeServerWorker(db,deviceId){
+ db.prepare('DELETE FROM workspace_meta WHERE key=?').run(serverWorkerKey(deviceId));
+ const host=metadata(db,hostKey(deviceId));
+ if(host?.kind==='server')storeMetadata(db,hostKey(deviceId),{...host,kind:'pc',claimed:'server'});
+}
 /** One-time step for installations from before this rule: the server worker the operator registered
  * (register-worker.mjs registers it as a device of the single Studio owner, and it already reports "server")
  * keeps its status without a manual step. Devices of other people that claimed "server" do not. */

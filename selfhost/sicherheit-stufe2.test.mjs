@@ -239,3 +239,21 @@ test('the daily cleanup removes expired sign-ins, assistant tokens and sign-in a
  const {readFileSync}=await import('node:fs');
  assert.match(readFileSync(new URL('./server.mjs',import.meta.url),'utf8'),/now\(\)-lastSweep>86400000\)\{lastSweep=now\(\);try\{sweepExpired\(db,now\(\)\)/);
 });
+
+test('the operator registration marks the new worker as server worker; a grant shows at once',async t=>{
+ const {spawnSync}=await import('node:child_process');
+ const dir=mkdtempSync(path.join(os.tmpdir(),'studio-sec2-register-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const db=openStore(path.join(dir,'studio.sqlite'),{seedProjects:false});
+ db.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run('owner','Owner','owner@fixture.invalid','x','owner',1);db.close();
+ const r=spawnSync(process.execPath,[new URL('./deploy/worker/register-worker.mjs',import.meta.url).pathname,'SCHMAQQ-VPS Server-Worker'],{env:{...process.env,STUDIO_DATA_DIR:dir},encoding:'utf8'});
+ assert.equal(r.status,0,r.stderr);
+ const {device}=JSON.parse(r.stdout);
+ const check=openStore(path.join(dir,'studio.sqlite'),{seedProjects:false});t.after(()=>check.close());
+ assert.equal(isServerWorker(check,device),true);
+ // A device that reported "server" before its grant shows as server right after the grant, and back after revoke.
+ check.prepare('INSERT INTO devices(id,owner,name,hash) VALUES(?,?,?,?)').run('other','owner','other',digest(token()));
+ const {recordHost,revokeServerWorker}=await import('./placement.mjs');
+ recordHost(check,'other',host('server'));assert.equal(metadata(check,'executor:v1:host:other').kind,'pc');
+ grantServerWorker(check,'other');assert.equal(metadata(check,'executor:v1:host:other').kind,'server');
+ revokeServerWorker(check,'other');assert.equal(metadata(check,'executor:v1:host:other').kind,'pc');assert.equal(deviceHost(check,'other').kind,'pc');
+});
