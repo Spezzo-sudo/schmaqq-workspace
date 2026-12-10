@@ -2,7 +2,7 @@ import {existsSync,lstatSync,mkdirSync,readFileSync,realpathSync,writeFileSync,r
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {githubRepository} from './github-import.mjs';
-import {proposeProjectPlan,requiredPrograms,findPrograms,outputDirectories} from './project-plan.mjs';
+import {proposeProjectPlan,requiredPrograms,findPrograms,outputDirectories,livePort,livePortText} from './project-plan.mjs';
 import {launcherPrograms} from './job-client.mjs';
 
 export function managedProjects(state){
@@ -29,7 +29,7 @@ export async function connectManagedProject(runner,job){
  if(!Array.isArray(p.check)||!p.check.length||!p.check.every(s=>typeof s==='string'&&s.length>0&&s.length<=4096))throw Error('Ein gültiger Testbefehl ist erforderlich.');
  if(p.preview&&(!Array.isArray(p.preview.build)||!p.preview.build.length||!p.preview.build.every(s=>typeof s==='string'&&s.length>0&&s.length<=4096)||typeof p.preview.directory!=='string'||p.preview.directory.split(/[\\/]/).some(s=>!s||s==='.'||s==='..')||path.isAbsolute(p.preview.directory)))throw Error('Vorschau-Konfiguration ungültig.');
  // Live preview (server worker): app command and port; it runs isolated like a job.
- if(p.serve&&(!Array.isArray(p.serve.argv)||!p.serve.argv.length||p.serve.argv.length>30||!p.serve.argv.every(s=>typeof s==='string'&&s.length>0&&s.length<=4096)||!Number.isInteger(p.serve.port)||p.serve.port<1024||p.serve.port>65535))throw Error('Live-Vorschau-Konfiguration ungültig.');
+ if(p.serve&&(!Array.isArray(p.serve.argv)||!p.serve.argv.length||p.serve.argv.length>30||!p.serve.argv.every(s=>typeof s==='string'&&s.length>0&&s.length<=4096)||!livePort(p.serve.port)))throw Error('Live-Vorschau-Konfiguration ungültig ('+livePortText+').');
  const existing=runner.config.projects?.[job.project];
  const projects=path.join(runner.state,'projects');mkdirSync(projects,{recursive:true});if(lstatSync(projects).isSymbolicLink())throw Error('Der persönliche Projektordner darf keine Verknüpfung sein.');
  const target=existing?.repo??path.join(projects,job.project);

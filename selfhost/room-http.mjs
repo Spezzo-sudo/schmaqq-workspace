@@ -331,6 +331,8 @@ export function createRoomRoute({db,user,readJSON,parse,now=Date.now,live=null,p
    const talking=value.action==='share'||(value.action==='message'&&!value.senderAgent&&!value.handoff);
    const permission=value.action==='read'||value.action==='chat-visibility'?'view':value.action==='repository'?'admin':talking?'talk':'develop';
    requirePermission(db,member,value.project,permission);
+   // An archived project is read-only until its admin restores it (like agent runs); marking as read stays possible.
+   if(value.action!=='read'&&roomMeta(db,value.project).archived)throw fail(409,'Das Projekt ist archiviert. Zum Weiterarbeiten zuerst wiederherstellen.');
   }
   const result=transaction(db,()=>{
    if(value.action==='create'){
@@ -367,7 +369,8 @@ export function createRoomRoute({db,user,readJSON,parse,now=Date.now,live=null,p
     }
     const repository=safeURL(value.url,true);
     if(current.repository&&current.repository!==repository&&db.prepare('SELECT w.job FROM workspaces w JOIN jobs j ON j.id=w.job WHERE j.project=? AND w.archived=0').get(value.project))throw fail(409,'Vor einem Repositorywechsel aktive Bearbeitungen abschließen.');
-    putMeta(db,key('project',value.project),{...current,repository,teamShared:true,revision:current.revision+1,updatedBy:member.id,updated:now()});
+    // Who set the repository decides whether Studio may use its GitHub access for this project (github-app.mjs authorize).
+    putMeta(db,key('project',value.project),{...current,repository,repositoryBy:member.id,teamShared:true,revision:current.revision+1,updatedBy:member.id,updated:now()});
     return {ok:true,repository,status:'reference-only'};
    }
    const previous=replay(db,member,value);if(previous)return previous;

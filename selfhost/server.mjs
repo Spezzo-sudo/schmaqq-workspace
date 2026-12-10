@@ -35,10 +35,13 @@ import {createPracticeRoute,practiceOwner} from './practice.mjs';
 import {createGithubWorkflow,githubMemberTokens} from './github-workflow.mjs';
 import {createGithubApp,createGithubAppRoutes} from './github-app.mjs';
 import {taskContract,completion,teamEvent,storeMetadata,metadata,jobEventLabels} from './team-model.mjs';
-import { openStore,digest,token,transaction } from './store.mjs';
-import {resolveDevice,placementView,setPlacement,placementModes,executors,deviceHost} from './placement.mjs';
-import {validateProjectPlan} from './project-plan.mjs';
+import { openStore,digest,token,transaction,sweepExpired } from './store.mjs';
+import {resolveDevice,placementView,setPlacement,placementModes,executors,deviceHost,migrateServerWorkers,serverWorkerKey} from './placement.mjs';
+import {validateProjectPlan,livePort,livePortText,LIVE_PORT_MIN,LIVE_PORT_MAX} from './project-plan.mjs';
 
+// Until then a session under the old cookie name (before __Host-) is still accepted and moved over: deploy date of
+// the change (10.12.2026) plus the 7-day session lifetime. Afterwards only __Host-studio_session counts over HTTPS.
+export const LEGACY_SESSION_COOKIE_UNTIL=Date.parse('2026-12-17T00:00:00Z');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const dataDir=path.resolve(process.env.STUDIO_DATA_DIR??path.join(root,'.studio'));
 const uuid=()=>randomUUID(),now=()=>Date.now();
@@ -48,7 +51,7 @@ const text=z.string().trim().min(1).max(160),id=z.string().regex(/^[\w-]{1,100}$
 function fail(status,message){return Object.assign(new Error(message),{status});}
 async function readJSON(req,limit=160000){const parts=[];let size=0;for await(const part of req){size+=part.length;if(size>limit)throw fail(413,'Eingabe zu lang.');parts.push(part);}try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{throw fail(400,'Ungültiges JSON.');}}
 function parse(schema,data){const r=schema.safeParse(data);if(!r.success)throw fail(400,'Bitte Eingaben prüfen.');return r.data;}
-export function createStudioServer({oidcProvider,githubProvider,pullRequestReader,githubApp, demoMode=false,seedProjects=demoMode,sessionCookie='studio_session',filename=path.join(dataDir,'studio.sqlite'),origin=process.env.STUDIO_ORIGIN??'http://127.0.0.1:4310',previewOrigin=process.env.STUDIO_PREVIEW_ORIGIN??'http://127.0.0.1:4311',staticDir=path.join(root,'studio-dist'),trustedProxyIps=process.env.STUDIO_TRUSTED_PROXY_IPS??'',resetMailer=undefined,recoveryNow=Date.now,pluginClients=JSON.parse(process.env.STUDIO_PLUGIN_CLIENTS??'[]'),pluginDynamicClients=process.env.STUDIO_PLUGIN_DYNAMIC_CLIENTS==='1',pluginFetchMetadata,pluginClientHosts=process.env.STUDIO_PLUGIN_CLIENT_HOSTS?process.env.STUDIO_PLUGIN_CLIENT_HOSTS.split(','):undefined,liveHost=process.env.STUDIO_LIVE_HOST??'127.0.0.70',liveSource=process.env.STUDIO_LIVE_SOURCE??'127.0.0.71',hermesWorkersFile=process.env.STUDIO_HERMES_WORKERS_FILE??'',hermesWorkers=undefined}={}){
+export function createStudioServer({oidcProvider,githubProvider,pullRequestReader,githubApp, demoMode=false,seedProjects=demoMode,sessionCookie='studio_session',filename=path.join(dataDir,'studio.sqlite'),origin=process.env.STUDIO_ORIGIN??'http://127.0.0.1:4310',previewOrigin=process.env.STUDIO_PREVIEW_ORIGIN??'http://127.0.0.1:4311',staticDir=path.join(root,'studio-dist'),trustedProxyIps=process.env.STUDIO_TRUSTED_PROXY_IPS??'',resetMailer=undefined,recoveryNow=Date.now,pluginClients=JSON.parse(process.env.STUDIO_PLUGIN_CLIENTS??'[]'),pluginDynamicClients=process.env.STUDIO_PLUGIN_DYNAMIC_CLIENTS==='1',pluginFetchMetadata,pluginClientHosts=process.env.STUDIO_PLUGIN_CLIENT_HOSTS?process.env.STUDIO_PLUGIN_CLIENT_HOSTS.split(','):undefined,liveHost=process.env.STUDIO_LIVE_HOST??'127.0.0.70',liveSource=process.env.STUDIO_LIVE_SOURCE??'127.0.0.71',hermesWorkersFile=process.env.STUDIO_HERMES_WORKERS_FILE??'',hermesWorkers=undefined,legacyCookieUntil=LEGACY_SESSION_COOKIE_UNTIL}={}){
  if(!/^[a-z_]{1,60}$/.test(sessionCookie))throw new Error('Ungültiger Sitzungsname.');
  if(!Array.isArray(pluginClients)||pluginClients.length>20)throw new Error('Ungueltige Plugin-Clientliste.');
  if(new URL(origin).origin===new URL(previewOrigin).origin)throw new Error('Studio und Vorschau benötigen unterschiedliche Origins.');
@@ -59,13 +62,36 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
    (demoMode?null:createResetMailer({origin})):resetMailer;
  const db=openStore(filename,{seedProjects}),secure=new URL(origin).protocol==='https:';
  preserveProjectRoles(db,{seedProjects});
+ // Server status comes from the operator only; the existing server worker keeps it once (see placement.mjs).
+ migrateServerWorkers(db);
  const passwordRecovery=createPasswordRecovery({
   db,origin,mailer:configuredMailer,now:recoveryNow,trustedProxyIps
  });
  const internalMembers=new WeakMap();
- function user(req){const memberId=internalMembers.get(req);if(memberId){const member=db.prepare('SELECT * FROM members WHERE id=?').get(memberId);if(!member||isRemoved(db,member.id))throw fail(401,'Mitglied nicht mehr vorhanden.');return member;}const cookie=req.headers.cookie?.match(new RegExp('(?:^|;\\s*)'+sessionCookie+'=([\\w-]+)'))?.[1];if(!cookie)throw fail(401,'Bitte anmelden.');const m=db.prepare('SELECT members.* FROM sessions JOIN members ON member=members.id WHERE hash=? AND expires>?').get(digest(cookie),now());if(!m)throw fail(401,'Bitte erneut anmelden.');if(isRemoved(db,m.id))throw fail(401,'Dieses Konto wurde aus dem Team entfernt.');return m;}
+ // Over HTTPS the session cookie carries the __Host- prefix: only this exact host, only Secure, Path=/ (09.12.2026).
+ // The old name is still read, so nobody signed in is thrown out; the next request moves it to the new name.
+ const cookieName=secure?'__Host-'+sessionCookie:sessionCookie;
+ const hasCookie=(req,name)=>(req.headers.cookie??'').split(';').some(part=>part.slice(0,part.indexOf('=')).trim()===name);
+ const cookieValue=(req,name)=>{for(const part of (req.headers.cookie??'').split(';')){const i=part.indexOf('=');if(i>0&&part.slice(0,i).trim()===name){const v=part.slice(i+1).trim();return /^[\w-]{1,200}$/.test(v)?v:undefined;}}return undefined;};
+ // The old name is accepted only during the move (deploy 10.12.2026 + 7 days, then all old sessions have expired
+ // anyway) and never next to a __Host- cookie: a cookie planted for the parent domain must not fix someone's session.
+ const legacyAccepted=req=>secure&&now()<legacyCookieUntil&&!hasCookie(req,cookieName);
+ const sessionToken=req=>hasCookie(req,cookieName)?cookieValue(req,cookieName):legacyAccepted(req)?cookieValue(req,sessionCookie):undefined;
+ const sessionCookieHeader=(value,age)=>`${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secure?'; Secure':''}`;
+ const legacyCookieClear=secure?[`${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure`]:[];
+ // On logout the old name is also removed where it could have been planted for the whole domain (e.g. schmaqq.com).
+ const parentDomain=(()=>{const h=new URL(origin).hostname;return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(h)&&!/^\d+(\.\d+){3}$/.test(h)?h.split('.').slice(-2).join('.'):null;})();
+ const clearSessionCookies=()=>[sessionCookieHeader('',0),...legacyCookieClear,...(secure&&parentDomain?[`${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Domain=${parentDomain}; Max-Age=0; Secure`]:[])];
+ function user(req){const memberId=internalMembers.get(req);if(memberId){const member=db.prepare('SELECT * FROM members WHERE id=?').get(memberId);if(!member||isRemoved(db,member.id))throw fail(401,'Mitglied nicht mehr vorhanden.');return member;}const cookie=sessionToken(req);if(!cookie)throw fail(401,'Bitte anmelden.');const m=db.prepare('SELECT members.* FROM sessions JOIN members ON member=members.id WHERE hash=? AND expires>?').get(digest(cookie),now());if(!m)throw fail(401,'Bitte erneut anmelden.');if(isRemoved(db,m.id))throw fail(401,'Dieses Konto wurde aus dem Team entfernt.');return m;}
  function device(req){const t=req.headers.authorization?.match(/^Bearer ([\w-]+)$/)?.[1];if(!t)throw fail(401,'Geräteanmeldung fehlt.');const d=db.prepare('SELECT * FROM devices WHERE hash=? AND revoked=0').get(digest(t));if(!d)throw fail(401,'Gerätezugang ungültig.');return d;}
- function session(res,member){const t=token();db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(t),member,now()+7*86400000);res.setHeader('Set-Cookie',`${sessionCookie}=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure?'; Secure':''}`);}
+ function session(res,member){const t=token();db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(t),member,now()+7*86400000);res.setHeader('Set-Cookie',[sessionCookieHeader(t,604800),...legacyCookieClear]);}
+ /** One-time move of a still valid session from the old cookie name to the __Host- name. */
+ function migrateSessionCookie(req,res){
+  if(!legacyAccepted(req))return;
+  const old=cookieValue(req,sessionCookie);if(!old)return;
+  const row=db.prepare('SELECT expires FROM sessions WHERE hash=? AND expires>?').get(digest(old),now());if(!row)return;
+  res.setHeader('Set-Cookie',[sessionCookieHeader(old,Math.max(1,Math.floor((row.expires-now())/1000))),...legacyCookieClear]);
+ }
  function record(author,message){db.prepare('INSERT INTO activities VALUES(?,?,?,?)').run(uuid(),author,message,now());}
  // Live signals reach only people who may see the project they are about.
  const live=createLiveEvents({canSee:(memberId,project)=>{
@@ -73,17 +99,17 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
   try{return Boolean(member&&can(db,member,project,'view'));}catch{return false;}
  }});
  const onJoin=projects=>{for(const project of projects)live.publish({type:'room',project});};
- const oidcRoute=createOidcRoutes({db,origin,sessionCookie,user,session,readJSON,onJoin,provider:demoMode?null:oidcProvider});
- const connectionRoute=createConnectionRoutes({db,origin,sessionCookie,user,provider:demoMode?null:githubProvider});
+ const oidcRoute=createOidcRoutes({db,origin,sessionCookie,sessionToken,user,session,readJSON,onJoin,provider:demoMode?null:oidcProvider});
+ const connectionRoute=createConnectionRoutes({db,origin,sessionCookie,sessionToken,user,provider:demoMode?null:githubProvider});
  // GitHub App (one per Studio): created and installed by the owner; tests pass their own instance.
  const studioGithubApp=githubApp!==undefined?githubApp:(demoMode?null:createGithubApp({db,origin,credentialsFile:path.join(path.dirname(filename),'github-app.private.json')}));
  // owner/name of a project's GitHub repository, as the server worker reaches it through the app.
  const appRepository=project=>/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.exec(metadata(db,'room:v1:project:'+project)?.repository??'')?.[1];
  const appShares=(device,project)=>!!studioGithubApp?.configured()&&deviceHost(db,device)?.kind==='server'&&!!appRepository(project);
- const githubAppRoute=createGithubAppRoutes({app:studioGithubApp,user,sessionCookie,secure,readJSON});
+ const githubAppRoute=createGithubAppRoutes({app:studioGithubApp,db,user,sessionCookie,secure,readJSON});
  // Route modules share the host's request parsing and origin/CSRF boundary.
  const authHttpRoute=createAuthHttpRoute({
-  db,origin,sessionCookie,user,session,readJSON,parse,fail,uuid,now,loginLimiter,passwordRecovery,onJoin
+  db,origin,sessionCookie,sessionToken,clearSessionCookies,user,session,readJSON,parse,fail,uuid,now,loginLimiter,passwordRecovery,onJoin
  });
  const roomRoute=createRoomRoute({db,user,readJSON,parse,live,previewOrigin});
  const overviewRoute=createOverviewRoute({db,user,now});
@@ -182,11 +208,22 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
   ledgerDb=new DatabaseSync(path.join(path.dirname(filename),'plugin-mutations.sqlite'));
   try{plugin=createPluginHttpRoutes({db,ledgerDb,origin,clients:pluginClients,dynamic:pluginDynamicClients,fetchMetadata:pluginFetchMetadata,clientHosts:pluginClientHosts,user,readJSON,execute:executeAsMember});}catch(e){ledgerDb.close();db.close();throw e;}
  }
- let lastExpiry=0;
+ // Content-Security-Policy of the app (09.12.2026). The built app has no inline scripts or styles; React sets
+ // style attributes through the DOM, which CSP allows. The OAuth consent page sets its own, stricter policy.
+ const appContentSecurityPolicy="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com";
+ // HTTPS only, one year. includeSubDomains covers only hosts below the Studio host itself (not the separate preview host).
+ const strictTransport='max-age=31536000; includeSubDomains';
+ let lastExpiry=0,lastSweep=0;
  const handleRequest=async(req,res)=>{
   // Stale jobs end on the server's clock, not only when the same runner asks again.
   if(now()-lastExpiry>15000){lastExpiry=now();try{expireStaleJobs(db,now());agentRunRoute.reportCodeRuns();transaction(db,()=>queueShowcases(db,{now:now()}));}catch(e){console.error('job expiry failed',e.message);}}
+  // Once a day (and right after start): expired sign-ins, assistant tokens and sign-in attempts leave the database.
+  if(now()-lastSweep>86400000){lastSweep=now();try{sweepExpired(db,now());}catch(e){console.error('cleanup failed',e.message);}}
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');
+  // The app loads only its own files; forms go to Studio, and once to GitHub to create the Studio app (manifest flow).
+  res.setHeader('Content-Security-Policy',appContentSecurityPolicy);
+  if(secure)res.setHeader('Strict-Transport-Security',strictTransport);
+  migrateSessionCookie(req,res);
   const send=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
   try{
    const url=new URL(req.url,origin),route=url.pathname,method=req.method;
@@ -204,7 +241,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
    if(route==='/api/team/project-connect'){
     const member=user(req);if(method!=='POST')throw fail(405,'Methode nicht erlaubt.');
     const command=z.array(z.string().min(1).max(4096)).min(1).max(30);
-    const value=parse(z.object({project:id,device:id,mode:z.enum(['plan','apply']).optional(),expectedPlan:z.string().regex(/^[a-f0-9]{64}$/).optional(),configuration:z.unknown().optional(),check:command.optional(),automatic:z.boolean().optional(),publish:z.boolean(),allowCodex:z.boolean(),workflow:z.enum(['direct','pull-request']),preview:z.object({build:command,directory:z.string().min(1).max(240)}).optional(),serve:z.object({argv:command,port:z.number().int().min(1024).max(65535)}).optional()}),await readJSON(req));
+    const value=parse(z.object({project:id,device:id,mode:z.enum(['plan','apply']).optional(),expectedPlan:z.string().regex(/^[a-f0-9]{64}$/).optional(),configuration:z.unknown().optional(),check:command.optional(),automatic:z.boolean().optional(),publish:z.boolean(),allowCodex:z.boolean(),workflow:z.enum(['direct','pull-request']),preview:z.object({build:command,directory:z.string().min(1).max(240)}).optional(),serve:z.object({argv:command,port:z.number().int().min(LIVE_PORT_MIN).max(LIVE_PORT_MAX)}).optional()}),await readJSON(req));
     if(value.configuration!==undefined){try{value.configuration=validateProjectPlan(value.configuration);}catch(e){throw fail(400,e.message);}}
     if(value.mode==='apply'&&!value.expectedPlan)throw fail(400,'Zuerst Projekt prüfen und den Einrichtungsplan bestätigen.');
     if(value.configuration&&!value.mode)throw fail(400,'Projektkonfiguration zuerst als Plan prüfen.');
@@ -228,11 +265,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     if(method==='GET'){
      const job=parse(id,url.searchParams.get('job'));
      {const target=db.prepare('SELECT project FROM jobs WHERE id=?').get(job);if(target)requirePermission(db,member,target.project,'view');}
-     if(githubWorkflow.appMode()){
-      // Status checks finish what an earlier attempt could not: open the pull request.
-      // Merging stays an explicit step of the author or a project admin.
-      try{await githubWorkflow.perform('open',job,member);}catch{}
-     }
+     // A GET only reads (09.12.2026): opening a missing pull request is POST {action:'open'} (or happens on approval).
      send(githubWorkflow.configured(member)?await githubWorkflow.perform('refresh',job,member):{configured:false,state:'not_configured',reason:'Persönlicher Repository-Zugang noch nicht eingerichtet. Die Kontoanmeldung allein erlaubt keine Repository-Aktionen.'});return;
     }
     if(method!=='POST')throw fail(405,'Methode nicht erlaubt.');
@@ -311,7 +344,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     // for Git commands that reach GitHub. Delivered with the job, never stored or shown to project code.
     if(job&&githubJobActions.includes(job.action)&&deviceHost(db,d.id)?.kind==='server'&&studioGithubApp?.configured()){
      const repository=appRepository(job.project);
-     if(repository){try{job.github={repository,token:await studioGithubApp.repositoryToken(repository)};}catch{/* Not installed for this repository: the worker uses its previous access. */}}
+     if(repository){try{job.github={repository,token:await studioGithubApp.repositoryToken(repository,{project:job.project})};}catch{/* Not installed for this repository: the worker uses its previous access. */}}
     }
     send({job});return;
    }
@@ -339,9 +372,11 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
      }
      if(v.ok&&job.action==='preview'&&result.live){
       // Live previews exist only on the server worker next to Studio; the app is reached on the fixed live address.
-      if(metadata(db,'executor:v1:host:'+d.id)?.kind!=='server')throw fail(403,'Live-Vorschau nur vom Server-Worker.');
+      if(deviceHost(db,d.id)?.kind!=='server')throw fail(403,'Live-Vorschau nur vom Server-Worker.');
       const port=Number(result.live.port),expires=Math.min(Number(result.live.expires)||0,now()+3600000);
-      if(!Number.isInteger(port)||port<1024||port>65535||expires<=now())throw fail(400,'Ungültige Live-Vorschau.');
+      // Only the fixed live range: the proxy must never become a way into other services on this machine.
+      if(!livePort(port))throw fail(400,'Live-Vorschau nur mit '+livePortText+'.');
+      if(expires<=now())throw fail(400,'Ungültige Live-Vorschau.');
       const previewId=token();
       transaction(db,()=>{
        // One live preview per worker: older links stop working together with the old app.
@@ -439,7 +474,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     const job=db.prepare('SELECT id,owner,device,project,action,payload,status,created,started,result FROM jobs WHERE id=?').get(jid);
     if(!job)throw fail(404,'Auftrag fehlt.');if(job.action==='codex-account'&&job.owner!==m.id)throw fail(403,'Die ChatGPT-Anmeldung sieht nur die eigene Person.');if(job.action!=='codex-account')requirePermission(db,m,job.project,'view');if(job.action==='local-ai'&&job.owner!==m.id&&!db.prepare('SELECT id FROM devices WHERE id=? AND owner=?').get(job.device,m.id))throw fail(403,'KI-Anfrage ist nur für Absender und Rechnerbesitzer sichtbar.');if(['files','read-file','save-file','create-file'].includes(job.action)&&job.owner!==m.id)throw fail(403,'Dateiinhalte sind nur in der eigenen Arbeitskopie verfügbar.');
     // Results come from the executor itself; say so, so nobody mistakes them for an independent check.
-    const executor=db.prepare('SELECT name FROM devices WHERE id=?').get(job.device),kind=metadata(db,'executor:v1:host:'+job.device)?.kind==='server'?'server':'pc';
+    const executor=db.prepare('SELECT name FROM devices WHERE id=?').get(job.device),kind=deviceHost(db,job.device)?.kind==='server'?'server':'pc';
     send({job:{...job,payload:JSON.parse(job.payload),result:job.result?JSON.parse(job.result):null,executor:{name:executor?.name??null,kind},resultSource:'Vom Ausführer gemeldet, nicht unabhängig geprüft. Vor einer Veröffentlichung prüft die zweite Person bzw. CI.'}});return;
    }
    if(route==='/api/development/events'&&method==='GET'){
@@ -451,7 +486,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
    }
    if(route==='/api/development'){
     const m=user(req);
-    if(method==='GET'){const visible=project=>can(db,m,project,'view');const devices=db.prepare("SELECT d.id,d.owner,d.name,d.seen,d.revoked,CASE WHEN json_extract(h.value,'$.kind')='server' THEN 'server' ELSE 'pc' END AS kind FROM devices d LEFT JOIN workspace_meta h ON h.key='executor:v1:host:'||d.id WHERE d.revoked=0").all();const jobs=db.prepare(`SELECT id,owner,device,project,action,json_object('worktree',json_extract(payload,'$.worktree')) AS payload,status,created,started,CASE WHEN result IS NULL THEN NULL ELSE json_object('branch',json_extract(result,'$.branch'),'commit',json_extract(result,'$.commit'),'url',json_extract(result,'$.url'),'scope',json_extract(result,'$.scope'),'workflow',json_extract(result,'$.workflow')) END AS result FROM jobs ORDER BY created DESC LIMIT 100`).all().filter(j=>j.action==='codex-account'?j.owner===m.id:visible(j.project)).map(j=>({...j,payload:JSON.parse(j.payload),result:j.result?JSON.parse(j.result):null}));const teamDeviceMap={};for(const p of db.prepare('SELECT id FROM projects').all())for(const d of teamDevices(db,m,p.id))(teamDeviceMap[d]??=[]).push(p.id);send({teamDevices:teamDeviceMap,devices,activeDeviceIds:db.prepare("SELECT DISTINCT device FROM jobs WHERE status IN ('queued','running','cancelling')").all().map(j=>j.device),workspaces:listWorkspaces(db).filter(w=>visible(w.project)),tasks:db.prepare("SELECT id,project,title,assignee,status FROM tasks WHERE status!='done' ORDER BY created DESC").all().filter(t=>visible(t.project)),jobs:jobs.map(j=>({...j,reviewState:reviewState(db,j)})),readiness:projectReadiness(db,m.id,{appShares,visible})});return;}
+    if(method==='GET'){const visible=project=>can(db,m,project,'view');const devices=db.prepare("SELECT d.id,d.owner,d.name,d.seen,d.revoked,CASE WHEN json_extract(h.value,'$.kind')='server' AND g.key IS NOT NULL THEN 'server' ELSE 'pc' END AS kind FROM devices d LEFT JOIN workspace_meta h ON h.key='executor:v1:host:'||d.id LEFT JOIN workspace_meta g ON g.key=? || d.id WHERE d.revoked=0").all(serverWorkerKey(''));const jobs=db.prepare(`SELECT id,owner,device,project,action,json_object('worktree',json_extract(payload,'$.worktree')) AS payload,status,created,started,CASE WHEN result IS NULL THEN NULL ELSE json_object('branch',json_extract(result,'$.branch'),'commit',json_extract(result,'$.commit'),'url',json_extract(result,'$.url'),'scope',json_extract(result,'$.scope'),'workflow',json_extract(result,'$.workflow')) END AS result FROM jobs ORDER BY created DESC LIMIT 100`).all().filter(j=>j.action==='codex-account'?j.owner===m.id:visible(j.project)).map(j=>({...j,payload:JSON.parse(j.payload),result:j.result?JSON.parse(j.result):null}));const teamDeviceMap={};for(const p of db.prepare('SELECT id FROM projects').all())for(const d of teamDevices(db,m,p.id))(teamDeviceMap[d]??=[]).push(p.id);send({teamDevices:teamDeviceMap,devices,activeDeviceIds:db.prepare("SELECT DISTINCT device FROM jobs WHERE status IN ('queued','running','cancelling')").all().map(j=>j.device),workspaces:listWorkspaces(db).filter(w=>visible(w.project)),tasks:db.prepare("SELECT id,project,title,assignee,status FROM tasks WHERE status!='done' ORDER BY created DESC").all().filter(t=>visible(t.project)),jobs:jobs.map(j=>({...j,reviewState:reviewState(db,j)})),readiness:projectReadiness(db,m.id,{appShares,visible})});return;}
     if(method!=='POST')throw fail(405,'Methode nicht erlaubt.');
     // Bound editor payloads by the runner's 64 KiB byte limit and by
     // Zod's 65536-character cap; JSON escaping needs a separate wire limit.
@@ -480,7 +515,7 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
      db.prepare('UPDATE jobs SET status=? WHERE id=?').run(j.status==='queued'?'cancelled':'cancelling',jid);send({ok:true});return;
     }
     if(v.action==='device'){const name=parse(text,v.name),t=token(),did=uuid();db.prepare('INSERT INTO devices(id,owner,name,hash) VALUES(?,?,?,?)').run(did,m.id,name,digest(t));send({id:did,token:t});return;}
-    if(v.action==='revoke'){const did=parse(id,v.id);if(!db.prepare('UPDATE devices SET revoked=1 WHERE id=? AND owner=?').run(did,m.id).changes)throw fail(404,'Gerät nicht gefunden.');db.prepare("UPDATE jobs SET status='cancelled' WHERE device=? AND status='queued'").run(did);send({ok:true});return;}
+    if(v.action==='revoke'){const did=parse(id,v.id);if(!db.prepare('UPDATE devices SET revoked=1 WHERE id=? AND owner=?').run(did,m.id).changes)throw fail(404,'Gerät nicht gefunden.');db.prepare('DELETE FROM workspace_meta WHERE key=?').run(serverWorkerKey(did));db.prepare("UPDATE jobs SET status='cancelled' WHERE device=? AND status='queued'").run(did);send({ok:true});return;}
     const value=parse(z.object({action:z.literal('job'),device:id,project:id,title:text.optional(),scope:z.string().max(240).refine(validScope).optional(),task:id.optional(),operation:z.enum(['inspect','probe','prepare','update','status','check','review','submit','preview','integrate','codex','files','read-file','save-file','create-file','create-file','deploy-key']),file:z.string().min(1).max(400).optional(),revision:z.string().regex(/^[a-f0-9]{64}$/).optional(),offset:z.number().int().min(0).max(4194304).optional(),content:z.string().max(65536).optional(),worktree:id.optional(),source:id.optional(),issue:z.number().int().positive().max(2147483647).optional(),prompt:z.string().trim().max(12000).optional()}),v);
     if(!db.prepare('SELECT id FROM projects WHERE id=?').get(value.project))throw fail(404,'Projekt nicht gefunden.');
     // "auto" is resolved here, once; the job row then names the executor that runs it.
@@ -561,11 +596,14 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
  };
  const server=http.createServer(handleRequest);
  server.once('close',()=>ledgerDb?.close());
- const liveMeta=id=>{if(!/^[\w-]{40,60}$/.test(id??''))return null;const m=metadata(db,'preview:v1:live:'+id);return m&&m.expires>now()?m:null;};
+ const liveMeta=id=>{if(!/^[\w-]{40,60}$/.test(id??''))return null;const m=metadata(db,'preview:v1:live:'+id);
+  // Checked again on every request: entries from before the fixed range, or from a device that lost its server status, forward nothing.
+  return m&&m.expires>now()&&livePort(m.port)&&deviceHost(db,m.device)?.kind==='server'?m:null;};
  const previewSecure=new URL(previewOrigin).protocol==='https:';
  const previewServer=http.createServer((req,res)=>{
   // A different origin prevents project JavaScript from reading Studio sessions.
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cache-Control','no-store');
+  if(previewSecure)res.setHeader('Strict-Transport-Security','max-age=31536000');
   const requested=new URL(req.url,previewOrigin),pathname=requested.pathname;let match=pathname.match(/^\/([\w-]{40,60})\/(.*)$/);
   // "Bei uns ansehen": the project's fixed address points at its latest build of the shared state.
   const shown=pathname.match(/^\/ansehen\/([a-z0-9-]{3,90})(\/.*)?$/);

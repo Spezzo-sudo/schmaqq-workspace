@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,readFileSync,writeFileSync,mkdirSync,symlinkSync} from 'node:fs';
 import {execFileSync,spawnSync} from 'node:child_process';
@@ -82,7 +83,7 @@ test('a server-kind runner receives auto-placed jobs and really executes prepare
   git(seed,'init','-q','-b','main');git(seed,'add','-A');git(seed,'commit','-q','-m','seed');
   git(dir,'clone','-q','--bare','seed','origin.git');git(dir,'clone','-q','origin.git','repo');
   const owner=await request('/api/auth/register',{invite:createInvite(app.db,'owner@fixture.invalid','owner'),name:'Owner',password:'fixture-password-1234'});
-  const device=(await request('/api/development',{action:'device',name:'Server-Worker'},owner.cookie)).data;
+  const device=(await request('/api/development',{action:'device',name:'Server-Worker'},owner.cookie)).data;grantServerWorker(app.db,device.id);
   const config={stateDir:path.join(dir,'state'),kind:'server',label:'Fixture-VPS',projects:{website:{repo:path.join(dir,'repo'),base:'main',check:[process.execPath,'test/check.mjs'],publish:false,workflow:'direct',allowCodex:false}}};
   const runner=new LocalRunner(config);
   assert.equal((await request('/api/runner/capabilities',await aiCapabilities(config),null,device.token)).status,200);
@@ -100,4 +101,14 @@ test('a server-kind runner receives auto-placed jobs and really executes prepare
   assert.equal(stored.status,'completed');assert.equal(stored.payload.placement.kind,'server');
   runner.close();
  }finally{await new Promise(r=>app.server.close(r));app.db.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('the egress service opens the narrow Codex listener and the install waits for both listeners',()=>{
+ const egress=readFileSync(path.join(here,'deploy','worker','schmaqq-worker-egress.service'),'utf8');
+ assert.match(egress,/^Environment=EGRESS_LISTEN=127\.0\.0\.60:3128$/m);
+ assert.match(egress,/^Environment=EGRESS_CODEX_LISTEN=127\.0\.0\.61:3128$/m);
+ const install=readFileSync(path.join(here,'deploy','worker','install-worker.sh'),'utf8');
+ assert.match(install,/grep -q '127\.0\.0\.61:3128' \|\| \{ echo "Egress proxy for Codex did not start\."/);
+ // The worker itself never needs the Codex listener: only Codex units started by the launcher use it.
+ assert.ok(!values('IPAddressAllow').join(' ').includes('127.0.0.61'));
 });

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import os from 'node:os';
@@ -21,7 +22,7 @@ test('two people on one Werkstatt: other work only queues, silent jobs end on th
  const id=email=>app.db.prepare('SELECT id FROM members WHERE email=?').get(email).id,aId=id('a@fixture.invalid'),bId=id('b@fixture.invalid');
  const project=(await request('/api/room',{action:'create',id:randomUUID(),title:'Team',description:''},a.cookie)).data.project;
  await request('/api/project-roles',{action:'roles',project,member:bId,roles:['developer']},a.cookie);
- const worker=(await request('/api/development',{action:'device',name:'VPS-Worker'},a.cookie)).data;
+ const worker=(await request('/api/development',{action:'device',name:'VPS-Worker'},a.cookie)).data;grantServerWorker(app.db,worker.id);
  assert.equal((await request('/api/runner/capabilities',capabilities([project]),null,worker.token)).status,200);
  await request('/api/runner/poll',{},null,worker.token);
  const insert=(jid,owner,action,status,payload={},extra={})=>app.db.prepare('INSERT INTO jobs(id,owner,device,project,action,payload,status,created,started,heartbeat,result) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(jid,owner,worker.id,project,action,JSON.stringify(payload),status,extra.created??Date.now(),extra.started??null,extra.heartbeat??null,JSON.stringify(extra.result??{branch:'studio/'+jid}));

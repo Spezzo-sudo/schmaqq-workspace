@@ -84,6 +84,14 @@ export function decideRequest(db,id,status,decidedBy){
  return request;
 }
 
+/** After a password change (09.12.2026): connected computers and AI assistants of this person must sign in again.
+ * The server worker the operator marked keeps running (its token never was in the person's hands). */
+export function endConnectionsAfterPasswordChange(db,member){
+ const devices=db.prepare("SELECT id FROM devices WHERE owner=? AND revoked=0").all(member).filter(d=>!db.prepare('SELECT 1 FROM workspace_meta WHERE key=?').get('executor:v1:server-worker:'+d.id));
+ for(const d of devices){db.prepare('UPDATE devices SET revoked=1 WHERE id=?').run(d.id);db.prepare("UPDATE jobs SET status='cancelled' WHERE device=? AND status='queued'").run(d.id);}
+ if(hasTable(db,'plugin_grants'))db.prepare('UPDATE plugin_grants SET revoked=1 WHERE member=? AND revoked=0').run(member);
+ return devices.length;
+}
 export function removeMember(db,member,by){
  storeMetadata(db,removedKey(member),{by,at:Date.now()});
  db.prepare('DELETE FROM sessions WHERE member=?').run(member);

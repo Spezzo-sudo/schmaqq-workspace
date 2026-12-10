@@ -9,7 +9,7 @@ import {START_WITHOUT_TESTS,setupRequest} from './model';
 // it sets up the team's workplace on the server (recognises tests and preview, runs a trial) and only speaks up
 // when something needs a person. How changes go online and the personal ChatGPT sign-in are asked later, when needed.
 
-type Github={app:{configured:boolean;canCreate:boolean};access:{repository:string|null;access:boolean}};
+type Github={app:{configured:boolean;canCreate:boolean;canInstall?:boolean};access:{repository:string|null;access:boolean}};
 type Plan={revision:string;state:'proposed'|'needs_configuration'|'missing_tools';tools:{program:string;available:boolean}[]};
 
 async function waitJob(id:string){
@@ -115,6 +115,7 @@ export function CodeSection({studio,admin}:{studio:Studio;admin:boolean}){
  if(github&&!reachable)return <Section title="Code">
   <p className="ui-fact">{name}</p>
   {!admin?<p className="ui-muted">GitHub muss Studio noch Zugriff geben. Das macht der Projekt-Admin.</p>
+   :github.app.configured&&!github.app.canInstall||!github.app.configured&&!github.app.canCreate?<p className="ui-muted">Die GitHub-Verbindung richtet der Inhaber von Studio ein.</p>
    :github.app.configured?<><p className="ui-muted">GitHub muss Studio einmal Zugriff auf diesen Code geben.</p><button className="ui-btn primary" onClick={()=>void allowGithub('install')}>Zugriff bei GitHub erlauben</button></>
    :<><p className="ui-muted">Einmalig meldet sich Studio bei GitHub an. GitHub zeigt dir vorher, was Studio darf.</p><button className="ui-btn primary" onClick={()=>void allowGithub('create')}>Mit GitHub verbinden</button></>}
   <ErrorLine text={error}/>

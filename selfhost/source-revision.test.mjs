@@ -8,18 +8,19 @@ import {sourceRevision,stableSource} from './source-revision.mjs';
 import {sourceEvidence} from './source-evidence.mjs';
 
 test('real runner binds tests and built previews to source snapshots, detecting external and during-run edits',async()=>{
- const dir=mkdtempSync(path.join(os.tmpdir(),'studio-source-')),state=path.join(dir,'runner'),repo=path.join(state,'worktrees','website-copy');mkdirSync(repo,{recursive:true});
+ const dir=mkdtempSync(path.join(os.tmpdir(),'studio-source-')),state=path.join(dir,'runner'),main=path.join(dir,'main'),repo=path.join(state,'worktrees','website-copy');mkdirSync(main,{recursive:true});mkdirSync(path.dirname(repo),{recursive:true});
  let runner;
  try{
-  const git=(...args)=>command(['git',...args],repo);
-  await git('init','-b','studio/copy');await git('config','user.name','Fixture');await git('config','user.email','fixture@invalid.local');
-  writeFileSync(path.join(repo,'.gitignore'),'dist/\nignored.txt\n');writeFileSync(path.join(repo,'value.txt'),'first');
-  writeFileSync(path.join(repo,'check.cjs'),"require('node:assert').ok(require('node:fs').readFileSync('value.txt','utf8'));console.log('passed');");
-  writeFileSync(path.join(repo,'build.cjs'),"const fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/index.html',fs.readFileSync('value.txt'));");
-  await git('add','.');await git('commit','-m','fixture');
+  // A real copy, as the runner makes them: a Git worktree of the project's repository.
+  const git=(...args)=>command(['git',...args],main);
+  await git('init','-b','main');await git('config','user.name','Fixture');await git('config','user.email','fixture@invalid.local');
+  writeFileSync(path.join(main,'.gitignore'),'dist/\nignored.txt\n');writeFileSync(path.join(main,'value.txt'),'first');
+  writeFileSync(path.join(main,'check.cjs'),"require('node:assert').ok(require('node:fs').readFileSync('value.txt','utf8'));console.log('passed');");
+  writeFileSync(path.join(main,'build.cjs'),"const fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/index.html',fs.readFileSync('value.txt'));");
+  await git('add','.');await git('commit','-m','fixture');await git('worktree','add','-b','studio/copy',repo);
   const initial=await sourceRevision(repo);assert.match(initial.revision,/^[a-f0-9]{64}$/);
   writeFileSync(path.join(repo,'ignored.txt'),'ignored dependency fixture');assert.equal((await sourceRevision(repo)).revision,initial.revision);
-  runner=new LocalRunner({stateDir:state,projects:{website:{repo,check:[process.execPath,'check.cjs'],preview:{build:[process.execPath,'build.cjs'],directory:'dist'}}}});
+  runner=new LocalRunner({stateDir:state,projects:{website:{repo:main,check:[process.execPath,'check.cjs'],preview:{build:[process.execPath,'build.cjs'],directory:'dist'}}}});
   const run=action=>runner.run({id:'run-'+action,project:'website',action,payload:{worktree:'copy'}});
   const checked=await run('check');assert.equal(checked.source.revision,initial.revision);
   writeFileSync(path.join(repo,'value.txt'),'external edit');

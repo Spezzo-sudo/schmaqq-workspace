@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import os from 'node:os';
@@ -53,7 +54,7 @@ test('Studio queues deploy-key jobs only for the server worker',async t=>{
  const request=async(route,value,cookie,token)=>{const r=await fetch(origin+route,{method:value?'POST':'GET',headers:{...(value?{Origin:origin,'Content-Type':'application/json'}:{}),...(cookie?{Cookie:cookie}:{}),...(token?{Authorization:'Bearer '+token}:{})},body:value?JSON.stringify(value):undefined});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};};
  const owner=await request('/api/auth/register',{invite:createInvite(app.db,'o@fixture.invalid','owner'),name:'O',password:'fixture-password-1234'});
  const base={models:[],status:'disabled',allowTeam:false,projects:[],codex:'disabled'};
- const pc=(await request('/api/development',{action:'device',name:'PC'},owner.cookie)).data,srv=(await request('/api/development',{action:'device',name:'Server'},owner.cookie)).data;
+ const pc=(await request('/api/development',{action:'device',name:'PC'},owner.cookie)).data,srv=(await request('/api/development',{action:'device',name:'Server'},owner.cookie)).data;grantServerWorker(app.db,srv.id);
  await request('/api/runner/capabilities',{...base,host:{kind:'pc',os:'win32',arch:'x64',node:'v24',cpus:4,memoryMb:8000}},null,pc.token);
  await request('/api/runner/capabilities',{...base,host:{kind:'server',os:'linux',arch:'x64',node:'v24',cpus:1,memoryMb:2048}},null,srv.token);
  assert.equal((await request('/api/development',{action:'job',device:pc.id,project:'website',operation:'deploy-key'},owner.cookie)).status,409);

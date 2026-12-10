@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import os from 'node:os';
@@ -25,7 +26,7 @@ test('code checklist: code, working place and ChatGPT for coding, with the first
  const device=(kind,name)=>{const id=randomUUID();
   db.prepare('INSERT INTO devices(id,owner,name,hash,seen,revoked) VALUES(?,?,?,?,?,0)').run(id,'alice',name,randomUUID(),Date.now());
   db.prepare('INSERT INTO runner_project_state(device,projects,updated) VALUES(?,?,?)').run(id,JSON.stringify([{id:'p',check:true}]),Date.now());
-  storeMetadata(db,'executor:v1:host:'+id,{kind,os:'linux',arch:'x64',node:'24',cpus:2,memoryMb:2048});return id;};
+  storeMetadata(db,'executor:v1:host:'+id,{kind,os:'linux',arch:'x64',node:'24',cpus:2,memoryMb:2048});if(kind==='server')grantServerWorker(db,id);return id;};
  const server=device('server','Werkstatt');
  assert.deepEqual(checks(),{code:true,workplace:true,signin:false,setup:'signin'});
  assert.equal(codeReadiness(db,{member,project:'p'}),'signin','same meaning as before');

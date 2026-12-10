@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {token,digest,transaction} from './store.mjs';
 
 const fail=(status,message)=>Object.assign(new Error(message),{status});
-export function createConnectionRoutes({db,origin,sessionCookie,user,provider}){
+export function createConnectionRoutes({db,origin,sessionCookie,sessionToken,user,provider}){
  const p=provider===undefined?(process.env.STUDIO_GITHUB_CLIENT_ID&&process.env.STUDIO_GITHUB_CLIENT_SECRET?{
   clientId:process.env.STUDIO_GITHUB_CLIENT_ID,secret:process.env.STUDIO_GITHUB_CLIENT_SECRET,
   authorize:'https://github.com/login/oauth/authorize',tokenUrl:'https://github.com/login/oauth/access_token',userUrl:'https://api.github.com/user'
@@ -10,6 +10,8 @@ export function createConnectionRoutes({db,origin,sessionCookie,user,provider}){
  if(p&&new URL(origin).protocol!=='https:'&&!['127.0.0.1','[::1]','localhost'].includes(new URL(origin).hostname))throw new Error('GitHub-Verbindung benötigt HTTPS oder Loopback.');
  const callback=origin+'/api/connections/github/callback',cookieName=sessionCookie+'_github';
  const cookie=(req,name)=>req.headers.cookie?.split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1);
+ // The session cookie (with its __Host- name over HTTPS) is read by the host server.
+ const sessionOf=sessionToken??(req=>cookie(req,sessionCookie));
  const binding=(value,age)=>`${cookieName}=${value}; Path=/api/connections/github; HttpOnly; SameSite=Lax; Max-Age=${age}${origin.startsWith('https:')?'; Secure':''}`;
  db.exec(`CREATE TABLE IF NOT EXISTS github_connections(member TEXT PRIMARY KEY REFERENCES members(id),subject TEXT NOT NULL UNIQUE,login TEXT NOT NULL,verified INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS github_attempts(hash TEXT PRIMARY KEY,browser TEXT NOT NULL,member TEXT NOT NULL REFERENCES members(id),session_hash TEXT NOT NULL,verifier TEXT NOT NULL,expires INTEGER NOT NULL,claimed INTEGER NOT NULL DEFAULT 0);`);
@@ -29,7 +31,7 @@ export function createConnectionRoutes({db,origin,sessionCookie,user,provider}){
    if(db.prepare('SELECT count(*) AS n FROM github_attempts').get().n>=100)throw fail(429,'Zu viele offene Verbindungen. Bitte später erneut versuchen.');
    const state=token(),browser=token(),verifier=token();
    // One outstanding attempt per member. Never persist provider access tokens.
-   transaction(db,()=>{db.prepare('DELETE FROM github_attempts WHERE member=?').run(m.id);db.prepare('INSERT INTO github_attempts(hash,browser,member,session_hash,verifier,expires) VALUES(?,?,?,?,?,?)').run(digest(state),digest(browser),m.id,digest(cookie(req,sessionCookie)),verifier,Date.now()+600000);});
+   transaction(db,()=>{db.prepare('DELETE FROM github_attempts WHERE member=?').run(m.id);db.prepare('INSERT INTO github_attempts(hash,browser,member,session_hash,verifier,expires) VALUES(?,?,?,?,?,?)').run(digest(state),digest(browser),m.id,digest(sessionOf(req)),verifier,Date.now()+600000);});
    const target=new URL(p.authorize);for(const [key,value] of Object.entries({client_id:p.clientId,redirect_uri:callback,scope:'read:user',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'}))target.searchParams.set(key,value);
    res.setHeader('Set-Cookie',binding(browser,600));send({url:target.href});return true;
   }
@@ -41,7 +43,7 @@ export function createConnectionRoutes({db,origin,sessionCookie,user,provider}){
    const attempt=db.prepare('UPDATE github_attempts SET claimed=1 WHERE hash=? AND browser=? AND expires>? AND claimed=0 RETURNING *').get(digest(state),digest(browser),Date.now());
    if(!attempt||url.searchParams.has('error'))throw fail(400,'state');
    const validSession=()=>db.prepare('SELECT 1 FROM sessions WHERE hash=? AND member=? AND expires>?').get(attempt.session_hash,attempt.member,Date.now());
-   if(!validSession()||(cookie(req,sessionCookie)&&digest(cookie(req,sessionCookie))!==attempt.session_hash))throw fail(400,'session');
+   if(!validSession()||(sessionOf(req)&&digest(sessionOf(req))!==attempt.session_hash))throw fail(400,'session');
    const code=url.searchParams.get('code');if(!code||code.length>4096)throw fail(400,'code');
    const response=await fetch(p.tokenUrl,{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:p.clientId,client_secret:p.secret,code,redirect_uri:callback,code_verifier:attempt.verifier}),redirect:'error',signal:AbortSignal.timeout(10000)});
    if(!response.ok)throw fail(400,'exchange');const tokens=await response.json();

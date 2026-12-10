@@ -42,3 +42,19 @@ export function createInvite(db,email,role='member'){
  const value=token();db.prepare('INSERT INTO invites VALUES(?,?,?,?)').run(digest(value),address,role,Date.now()+24*3600000);return value;
 }
 export function transaction(db,fn){db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result;}catch(e){db.exec('ROLLBACK');throw e;}}
+
+/** Daily cleanup of what has expired (09.12.2026): sign-ins, assistant tokens and unfinished sign-in attempts.
+ * Expired rows are already refused everywhere; this only keeps them from piling up. */
+export function sweepExpired(db,now=Date.now()){
+ const has=name=>!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+ const removed={};
+ const run=(table,sql,...args)=>{if(has(table))removed[table]=Number(db.prepare(sql).run(...args).changes);};
+ run('sessions','DELETE FROM sessions WHERE expires<=?',now);
+ run('plugin_refresh_tokens','DELETE FROM plugin_refresh_tokens WHERE expires<=?',now);
+ run('plugin_access_tokens','DELETE FROM plugin_access_tokens WHERE expires<=?',now);
+ run('plugin_codes','DELETE FROM plugin_codes WHERE expires<=?',now);
+ run('oidc_attempts','DELETE FROM oidc_attempts WHERE expires<=?',now);
+ run('github_attempts','DELETE FROM github_attempts WHERE expires<=?',now);
+ run('invites','DELETE FROM invites WHERE expires<=?',now-30*86400000);
+ return removed;
+}

@@ -20,13 +20,13 @@ test('output folders are recognised as places where sources cannot live',()=>{
 });
 
 test('runner explains blocked file creation in German and leaves no stray file behind',async()=>{
- const dir=mkdtempSync(path.join(os.tmpdir(),'studio-output-')),state=path.join(dir,'runner'),repo=path.join(state,'worktrees','website-copy');mkdirSync(repo,{recursive:true});
+ const dir=mkdtempSync(path.join(os.tmpdir(),'studio-output-')),state=path.join(dir,'runner'),main=path.join(dir,'main'),repo=path.join(state,'worktrees','website-copy');mkdirSync(main,{recursive:true});mkdirSync(path.dirname(repo),{recursive:true});
  try{
-  const git=(...args)=>command(['git',...args],repo);
-  await git('init','-b','studio/copy');await git('config','user.name','Fixture');await git('config','user.email','fixture@invalid.local');
-  writeFileSync(path.join(repo,'.gitignore'),'private/\n');writeFileSync(path.join(repo,'readme.txt'),'x');
-  await git('add','.');await git('commit','-m','fixture');
-  const runner=new LocalRunner({stateDir:state,projects:{website:{repo,check:[process.execPath,'-e','0'],preview:{build:[process.execPath,'-e','0'],directory:'site'}}}});
+  const git=(...args)=>command(['git',...args],main);
+  await git('init','-b','main');await git('config','user.name','Fixture');await git('config','user.email','fixture@invalid.local');
+  writeFileSync(path.join(main,'.gitignore'),'private/\n');writeFileSync(path.join(main,'readme.txt'),'x');
+  await git('add','.');await git('commit','-m','fixture');await git('worktree','add','-b','studio/copy',repo);
+  const runner=new LocalRunner({stateDir:state,projects:{website:{repo:main,check:[process.execPath,'-e','0'],preview:{build:[process.execPath,'-e','0'],directory:'site'}}}});
   const create=file=>runner.run({id:'create-'+file.replace(/\W/g,'-'),project:'website',action:'create-file',payload:{worktree:'copy',file,content:'<h1>Hallo</h1>'}});
   await assert.rejects(create('site/index.html'),e=>/Ausgabeordner/.test(e.message)&&/„site\/“/.test(e.message));
   assert.equal(existsSync(path.join(repo,'site','index.html')),false);

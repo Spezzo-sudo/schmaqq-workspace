@@ -164,3 +164,16 @@ export function writeCatalog(db,list){
   db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(KEY,JSON.stringify(clean));
   return clean;
 }
+
+/**
+ * A thinking level only as the catalog offers it (security review, 09.12.2026): for a listed model one of its own
+ * levels, for a model that is not listed one of the levels any listed model has. Anything else (a typed-in value in a
+ * profile) gives null, and the caller uses its default. Profiles are written by any developer of the project.
+ */
+export function catalogEffort(catalog,model,effort){
+ if(typeof effort!=='string'||!EFFORT_ID.test(effort))return null;
+ const list=Array.isArray(catalog)?catalog:[];
+ const entry=list.find(m=>m.id===model&&m.enabled!==false);
+ const offered=entry?entry.efforts:[...new Set(list.flatMap(m=>m.efforts??[]))];
+ return offered.includes(effort)?effort:null;
+}

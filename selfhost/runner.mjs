@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn,execFileSync } from 'node:child_process';
 import { mkdirSync,readFileSync,readdirSync,lstatSync,existsSync,realpathSync,appendFileSync,rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ import {runCodex} from './codex-run.mjs';
 import {sourceRevision,stableSource} from './source-revision.mjs';
 import {managedProjects,connectManagedProject,applyProjectSettings} from './managed-projects.mjs';
 import {githubRepository} from './github-import.mjs';
+import {safeGitConfig,trustedCopyGit,assertNoNestedRepository,gitlinks,GITLINK_REFUSED} from './git-safety.mjs';
 export {command} from './process.mjs';
 /** Git access with a GitHub App token on the server worker. The token reaches only the runner's own
  * Git commands through the environment (not argv, not repository config, never project code), and
@@ -32,7 +33,48 @@ export class LocalRunner{
   this.config=config;this.state=path.resolve(config.stateDir??'.studio-runner');mkdirSync(this.state,{recursive:true});mkdirSync(path.join(this.state,'no-hooks'),{recursive:true});this.previews=new Map();
   this.config.projects=applyProjectSettings(this.state,{...managedProjects(this.state),...this.config.projects});
  }
- async git(repo,...args){return this.execute(['git','-c',`core.hooksPath=${path.join(this.state,'no-hooks')}`,...args],repo,this.gitEnv?{env:this.gitEnv}:{});}
+ async git(repo,...args){
+  const copy=this.copyGit(repo),options=copy.env||this.gitEnv?{env:{...(this.gitEnv??process.env),...copy.env}}:{};
+  const run=list=>this.execute(['git',...copy.args,...list],repo,options);
+  if(!copy.guard)return run(args);
+  // Server worker on a job copy: no embedded repositories, never look into submodules (review, 09.12.2026).
+  const cmd=args[0];
+  if(cmd==='add')assertNoNestedRepository(copy.workTree);
+  if(['status','diff','commit','merge'].includes(cmd))await this.refuseGitlinks(repo,copy,options);
+  const output=await run(['status','diff'].includes(cmd)?[cmd,'--ignore-submodules=all',...args.slice(1)]:args);
+  if(cmd==='add')await this.refuseGitlinks(repo,copy,options,true);
+  return output;
+ }
+ /** Any submodule entry in the copy's index stops the job; right after an add it is taken out of the index again. */
+ async refuseGitlinks(repo,copy,options,unstage=false){
+  const found=gitlinks(await command(['git',...copy.args,'ls-files','-s','-z'],repo,{signal:this.control?.signal,timeout:60000,...options}));
+  if(!found.length)return;
+  if(unstage)await command(['git',...copy.args,'update-index','--force-remove','--',...found.slice(0,50)],repo,{timeout:60000,...options}).catch(()=>{});
+  throw new Error(GITLINK_REFUSED);
+ }
+ /** Git on a job copy never trusts the copy's own `.git` (see git-safety.mjs). Other directories (the project's own
+  * repository, the runner state) are the worker's and keep the plain hook-free call. On the server worker, Git also
+  * reads no system or global settings there; the worker's identity is passed along explicitly. */
+ copyGit(dir){
+  const noHooks=path.join(this.state,'no-hooks'),area=path.join(this.state,'worktrees')+path.sep;
+  if(!path.resolve(dir).startsWith(area))return {args:['-c',`core.hooksPath=${noHooks}`]};
+  const repositories=Object.values(this.config.projects??{}).map(p=>p?.repo).filter(r=>typeof r==='string');
+  const {gitDir,workTree}=trustedCopyGit(dir,repositories);
+  const server=Boolean(this.config.launcher);
+  return {args:[`--git-dir=${gitDir}`,`--work-tree=${workTree}`,...safeGitConfig(noHooks),...(server?this.gitIdentity():[])],
+   env:server?{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}:undefined,guard:server,workTree};
+ }
+ gitIdentity(){
+  // Read once from the worker's own global settings (trusted), with the runner state as working directory.
+  if(!this.identity){
+   const read=key=>{try{return execFileSync('git',['config','--global','--get',key],{cwd:this.state,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{return '';}};
+   const name=read('user.name'),email=read('user.email');
+   this.identity=[...(name?['-c','user.name='+name]:[]),...(email?['-c','user.email='+email]:[])];
+  }
+  return this.identity;
+ }
+ /** Source snapshot of a copy with the same trusted Git directory. */
+ source(dir,control){const copy=this.copyGit(dir);return sourceRevision(dir,{signal:control?.signal,gitArgs:copy.args,env:copy.env});}
  project(id){const project=this.config.projects?.[id];if(!project?.repo)throw new Error('Dieses Projekt ist auf diesem PC nicht freigegeben.');if(!/^[\w./-]+$/.test(project.base??'main')||(project.base??'main').startsWith('-'))throw new Error('Ungültiger Basiszweig.');return {...project,repo:realpathSync(project.repo),base:project.base??'main'};}
  worktree(job,p){const key=job.action==='prepare'||job.action==='integrate'?job.id:job.payload.worktree;if(!/^[\w-]{1,100}$/.test(key??''))throw new Error('Ungültige Arbeitskopie.');const dir=path.join(this.state,'worktrees',`${job.project}-${key}`);const branch=p.requireIssue?`codex/${job.payload.issue}-studio-${key}`:`studio/${key}`;if(p.requireIssue&&(!Number.isSafeInteger(job.payload.issue)||job.payload.issue<1))throw new Error('Für dieses Repository zuerst die Nummer des begrenzten GitHub-Issues angeben.');return {key,dir,branch};}
  async execute(argv,cwd,options={}){return command(argv,cwd,{signal:this.control?.signal,onOutput:text=>this.control?.onEvent?.({type:'output',text:text.slice(-4000)}),...options});}
@@ -79,13 +121,13 @@ export class LocalRunner{
   const missing=tools.filter(t=>!t.available).map(t=>t.program);
   if(missing.length)throw new Error('Benötigte Programme fehlen auf diesem Rechner: '+missing.join(', ')+'. Die Umgebung muss gesondert bereitgestellt werden.');
   if(!p.prepare?.length)return;
-  const before=await sourceRevision(dir,this.control);
+  const before=await this.source(dir,this.control);
   if(!before.revision)throw new Error('Vorbereitung gestoppt: Der Quellstand ist nicht vollständig prüfbar.');
   for(const argv of p.prepare){
    this.control?.onEvent?.({type:'status',text:'Projektumgebung wird in der Arbeitskopie vorbereitet.'});
    try{await this.untrusted(argv,dir,{timeout:600000});}catch(e){this.control?.signal?.throwIfAborted();throw new Error('Projektvorbereitung fehlgeschlagen. Benötigte Pakete oder erlaubte Downloadquellen prüfen. '+e.message);}
   }
-  const after=await sourceRevision(dir,this.control);
+  const after=await this.source(dir,this.control);
   if(!after.revision||before.revision!==after.revision)throw new Error('Die Vorbereitung hat Quelldateien verändert oder nicht deklarierte Dateien erzeugt. Generierte Ordner in der Projektkonfiguration prüfen; vor Tests und Veröffentlichung stoppen.');
  }
  /** Connect, check or remove the job owner's own ChatGPT sign-in on the server worker. The member is the
@@ -209,7 +251,7 @@ export class LocalRunner{
    const created=createSource(w.dir,job.payload.file,job.payload.content??'');
    try{await this.git(w.dir,'add','--',job.payload.file);}catch(e){rmSync(path.join(w.dir,...job.payload.file.split('/')),{force:true});throw new Error(gitAddMessage(job.payload.file,e.message));}
    control.onEvent?.({type:'files',text:'Datei erstellt: '+job.payload.file});
-   return {...created,source:await sourceRevision(w.dir,control)};
+   return {...created,source:await this.source(w.dir,control)};
   }
   if(['files','read-file','save-file'].includes(job.action)){
    const tracked=(await this.git(w.dir,'ls-files','-z','--')).split('\0').filter(allowedFile);
@@ -225,7 +267,7 @@ export class LocalRunner{
     control.onEvent?.({type:'files',text:'Datei geöffnet: '+job.payload.file});
     return result;
    }
-   const saved=saveSource(w.dir,job.payload.file,job.payload.revision,job.payload.content),source=await sourceRevision(w.dir,control);
+   const saved=saveSource(w.dir,job.payload.file,job.payload.revision,job.payload.content),source=await this.source(w.dir,control);
    control.onEvent?.({type:'files',text:'Datei gespeichert: '+job.payload.file});
    return {...saved,source};
   }
@@ -243,25 +285,25 @@ export class LocalRunner{
     if(await this.git(w.dir,'rev-parse','HEAD')!==before)await this.git(w.dir,'reset','--hard',before);
     throw new Error(files.length?`Der neue gemeinsame Stand ändert dieselben Stellen wie deine Änderung: ${files.slice(0,10).join(', ')}. Deine Arbeitskopie bleibt unverändert. Stimmt euch ab, wer die Stelle anpasst – oder löst es am eigenen PC mit Git.`:'Der neue gemeinsame Stand konnte nicht übernommen werden. Deine Arbeitskopie bleibt unverändert.');
    }
-   return {updated:true,commit:await this.git(w.dir,'rev-parse','HEAD'),behind:0,source:await sourceRevision(w.dir,control)};
+   return {updated:true,commit:await this.git(w.dir,'rev-parse','HEAD'),behind:0,source:await this.source(w.dir,control)};
   }
-  if(job.action==='status')return {behind:await this.behind(w.dir,p),branch:w.branch,status:await this.git(w.dir,'status','--short'),diff:(await this.git(w.dir,'diff','HEAD','--')).slice(0,50000),commit:await this.git(w.dir,'rev-parse','HEAD'),source:await sourceRevision(w.dir,control)};
+  if(job.action==='status')return {behind:await this.behind(w.dir,p),branch:w.branch,status:await this.git(w.dir,'status','--short'),diff:(await this.git(w.dir,'diff','--no-ext-diff','--no-textconv','--no-color','HEAD','--')).slice(0,50000),commit:await this.git(w.dir,'rev-parse','HEAD'),source:await this.source(w.dir,control)};
   if(['check','review','submit','preview'].includes(job.action))await this.excludeBuildOutput(w.dir,p);
-  if(job.action==='check'){const before=await sourceRevision(w.dir,control),checks=await this.check(w.dir,p);return {checks,commit:await this.git(w.dir,'rev-parse','HEAD'),source:stableSource(before,await sourceRevision(w.dir,control))};}
+  if(job.action==='check'){const before=await this.source(w.dir,control),checks=await this.check(w.dir,p);return {checks,commit:await this.git(w.dir,'rev-parse','HEAD'),source:stableSource(before,await this.source(w.dir,control))};}
   if(['review','submit'].includes(job.action)){
    await this.git(w.dir,'fetch','origin');
    await this.git(w.dir,'add','--all');
    const staged=await this.git(w.dir,'diff','--cached','--name-only');if(staged)await this.git(w.dir,'commit','-m','Schmaqq Studio: Änderungen zur Prüfung');
    // Nothing to review: stop before tests and upload instead of sharing an empty version.
    if(!await this.git(w.dir,'diff','--name-only',await this.git(w.dir,'merge-base','HEAD',`origin/${p.base}`),'HEAD','--'))throw new Error('Es gibt noch keine Änderung gegenüber dem gemeinsamen Stand. Ändere und speichere zuerst etwas, dann gib es zur Prüfung.');
-   const before=await sourceRevision(w.dir,control),checks=await this.check(w.dir,p);if(await this.git(w.dir,'status','--porcelain'))throw new Error('Arbeitskopie hat sich während der Prüfung verändert. Bitte erneut prüfen und einreichen.');
+   const before=await this.source(w.dir,control),checks=await this.check(w.dir,p);if(await this.git(w.dir,'status','--porcelain'))throw new Error('Arbeitskopie hat sich während der Prüfung verändert. Bitte erneut prüfen und einreichen.');
    const commit=await this.git(w.dir,'rev-parse','HEAD'),base=await this.git(w.dir,'merge-base','HEAD',`origin/${p.base}`);
    const diff=await this.git(w.dir,'diff','--no-ext-diff','--no-textconv','--no-color',base,commit,'--');
-   const result={behind:await this.behind(w.dir,p),checks,workflow:p.workflow??'direct',branch:w.branch,commit,base,diff:diff.slice(0,50000),diffTruncated:diff.length>=50000,published:job.action==='submit',source:stableSource(before,await sourceRevision(w.dir,control))};
+   const result={behind:await this.behind(w.dir,p),checks,workflow:p.workflow??'direct',branch:w.branch,commit,base,diff:diff.slice(0,50000),diffTruncated:diff.length>=50000,published:job.action==='submit',source:stableSource(before,await this.source(w.dir,control))};
    if(p.preview?.build&&p.preview?.directory){
     const preview=await this.run({...job,action:'preview'},control);
     if(await this.git(w.dir,'status','--porcelain'))throw new Error('Der Vorschau-Build hat Quelldateien verändert. Erneut testen und einreichen.');
-    result.previewBundle=preview.previewBundle;result.source=stableSource(before,await sourceRevision(w.dir,control));
+    result.previewBundle=preview.previewBundle;result.source=stableSource(before,await this.source(w.dir,control));
    }
    if(job.action==='submit')await this.git(w.dir,'push','--set-upstream','origin',`HEAD:refs/heads/${w.branch}`);
    return result;
@@ -272,17 +314,17 @@ export class LocalRunner{
    if(this.config.launcher&&p.preview?.serve){
     const {argv,port}=p.preview.serve;
     if(!Array.isArray(argv)||!argv.length||!Number.isInteger(port))throw new Error('Live-Vorschau ist nicht vollständig eingerichtet.');
-    const before=await sourceRevision(w.dir,control);
+    const before=await this.source(w.dir,control);
     const live=await launcherServe(this.config.launcher,argv,w.dir,{port,ttlSeconds:p.preview.serve.ttlSeconds??1800});
-    return {live:{port:live.port,expires:live.expires},source:stableSource(before,await sourceRevision(w.dir,control))};
+    return {live:{port:live.port,expires:live.expires},source:stableSource(before,await this.source(w.dir,control))};
    }
    if(p.preview?.build&&p.preview?.directory){
     await this.excludeBuildOutput(w.dir,p);
-    const before=await sourceRevision(w.dir,control);await this.untrusted(p.preview.build,w.dir,{network:'private'});const output=path.resolve(w.dir,p.preview.directory);if(!existsSync(output))throw new Error(`Die Vorschau wurde gebaut, aber der Ausgabeordner „${p.preview.directory}/“ fehlt. Prüfe, ob der Build-Befehl dorthin schreibt und ob in den Projekteinstellungen der richtige Ausgabeordner eingetragen ist.`);const real=realpathSync(output),workspace=realpathSync(w.dir);
+    const before=await this.source(w.dir,control);await this.untrusted(p.preview.build,w.dir,{network:'private'});const output=path.resolve(w.dir,p.preview.directory);if(!existsSync(output))throw new Error(`Die Vorschau wurde gebaut, aber der Ausgabeordner „${p.preview.directory}/“ fehlt. Prüfe, ob der Build-Befehl dorthin schreibt und ob in den Projekteinstellungen der richtige Ausgabeordner eingetragen ist.`);const real=realpathSync(output),workspace=realpathSync(w.dir);
     if(!real.startsWith(workspace+path.sep)||real===workspace)throw new Error('Vorschau-Ausgabe muss innerhalb der Arbeitskopie liegen.');
     const files={};let bytes=0,count=0;
     function collect(dir){for(const item of readdirSync(dir,{withFileTypes:true})){const full=path.join(dir,item.name);if(lstatSync(full).isSymbolicLink())throw new Error('Symlinks sind in Vorschauen nicht erlaubt.');if(item.isDirectory())collect(full);else{const data=readFileSync(full);bytes+=data.length;if(bytes>5000000||++count>500)throw new Error('Vorschau überschreitet 5 MB oder 500 Dateien.');files[path.relative(real,full).split(path.sep).join('/')]=data.toString('base64');}}}
-    collect(real);if(!files['index.html'])throw new Error(`Die Vorschau wurde gebaut, aber im Ausgabeordner „${p.preview.directory}/“ liegt keine index.html. Prüfe, ob der Build-Befehl dorthin schreibt und ob in den Projekteinstellungen der richtige Ausgabeordner eingetragen ist.`);return {previewBundle:files,source:stableSource(before,await sourceRevision(w.dir,control))};
+    collect(real);if(!files['index.html'])throw new Error(`Die Vorschau wurde gebaut, aber im Ausgabeordner „${p.preview.directory}/“ liegt keine index.html. Prüfe, ob der Build-Befehl dorthin schreibt und ob in den Projekteinstellungen der richtige Ausgabeordner eingetragen ist.`);return {previewBundle:files,source:stableSource(before,await this.source(w.dir,control))};
    }
    if(!p.preview?.argv||!p.preview?.url)throw new Error('Vorschau auf diesem PC noch nicht konfiguriert.');
    // A long-running preview server would execute project code outside the job launcher.

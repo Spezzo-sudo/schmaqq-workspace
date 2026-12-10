@@ -7,7 +7,7 @@ import {metadata,storeMetadata} from './team-model.mjs';
  * An executor is a runner device. Placement only ever chooses among the
  * requesting member's own, non-revoked devices: the own-device boundary for
  * code jobs is unchanged. A server worker is such a device whose runner
- * reports kind "server". Older runners without a host report count as PCs.
+ * reports kind "server" and that the operator marked as one (isServerWorker). Older runners without a host report count as PCs.
  * Host facts and project rules live in workspace_meta, so the database schema
  * stays exactly the pinned baseline (schema changes need a versioned migration).
  */
@@ -21,8 +21,39 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 const modeText={auto:'Automatisch: zuerst ein erreichbarer Server, sonst ein eigener PC',pc:'Nur eigener PC',server:'Nur Server-Worker'};
 
 const hostKey=device=>'executor:v1:host:'+device,placementKey=project=>'executor:v1:placement:'+project;
-export function recordHost(db,deviceId,host,now=Date.now()){storeMetadata(db,hostKey(deviceId),{...host,updated:now});}
-export function deviceHost(db,deviceId){return metadata(db,hostKey(deviceId));}
+/** Server status is granted by the operator, never self-reported (09.12.2026, Sicherheitsprüfung Stufe 2).
+ * A runner may report kind "server", but only a device the operator marked (operator script
+ * selfhost/server-worker.mjs, or the one-time migration of the existing server worker) counts as one.
+ * Everyone else's claim is stored and shown as "pc": no GitHub App token, no live preview, no team workshop. */
+export const serverWorkerKey=device=>'executor:v1:server-worker:'+device;
+export function isServerWorker(db,deviceId){return !!metadata(db,serverWorkerKey(deviceId));}
+export function grantServerWorker(db,deviceId,{by='operator',now=Date.now()}={}){
+ if(!db.prepare('SELECT id FROM devices WHERE id=? AND revoked=0').get(deviceId))throw fail(404,'Gerät nicht gefunden.');
+ storeMetadata(db,serverWorkerKey(deviceId),{by,granted:now});
+ // A runner that already reported "server" shows as server right away, not only after its next report.
+ const host=metadata(db,hostKey(deviceId));
+ if(host?.claimed==='server'){const {claimed,...rest}=host;storeMetadata(db,hostKey(deviceId),{...rest,kind:'server'});}
+}
+export function revokeServerWorker(db,deviceId){
+ db.prepare('DELETE FROM workspace_meta WHERE key=?').run(serverWorkerKey(deviceId));
+ const host=metadata(db,hostKey(deviceId));
+ if(host?.kind==='server')storeMetadata(db,hostKey(deviceId),{...host,kind:'pc',claimed:'server'});
+}
+/** One-time step for installations from before this rule: the server worker the operator registered
+ * (register-worker.mjs registers it as a device of the single Studio owner, and it already reports "server")
+ * keeps its status without a manual step. Devices of other people that claimed "server" do not. */
+export function migrateServerWorkers(db,now=Date.now()){
+ const marker='executor:v1:server-workers-migrated';
+ if(metadata(db,marker))return [];
+ const granted=[];
+ for(const d of db.prepare("SELECT d.id FROM devices d JOIN members m ON m.id=d.owner WHERE d.revoked=0 AND m.role='owner'").all()){
+  if(metadata(db,hostKey(d.id))?.kind==='server'){storeMetadata(db,serverWorkerKey(d.id),{by:'migration',granted:now});granted.push(d.id);}
+ }
+ storeMetadata(db,marker,{at:now,granted:granted.length});
+ return granted;
+}
+export function recordHost(db,deviceId,host,now=Date.now()){storeMetadata(db,hostKey(deviceId),{...host,kind:host.kind==='server'&&isServerWorker(db,deviceId)?'server':'pc',...(host.kind==='server'&&!isServerWorker(db,deviceId)?{claimed:'server'}:{}),updated:now});}
+export function deviceHost(db,deviceId){const host=metadata(db,hostKey(deviceId));return host&&host.kind==='server'&&!isServerWorker(db,deviceId)?{...host,kind:'pc'}:host;}
 export function placementMode(db,project){const mode=metadata(db,placementKey(project))?.mode;return placementModes.includes(mode)?mode:'auto';}
 // The project admin decides, like every other project rule.
 export function canConfigurePlacement(db,member,project){

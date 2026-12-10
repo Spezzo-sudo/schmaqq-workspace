@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {grantServerWorker} from './placement.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -22,7 +23,8 @@ test('a live preview from the server worker becomes a secret link that proxies t
  const dir=mkdtempSync(path.join(os.tmpdir(),'studio-live-')),origin='http://127.0.0.1:44601',previewOrigin='http://127.0.0.1:44602';
  // Stand-in for the isolated app on the live address.
  const app=http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/plain'});res.end(`app ${req.method} ${req.url} cookie=${req.headers.cookie??''}`);});
- await new Promise(r=>app.listen(0,'127.0.0.1',r));
+ // Live previews use the fixed range 3000–3999; pick a free port there.
+ for(let tries=0;;tries++){const port=3000+Math.floor(Math.random()*1000);const ok=await new Promise(r=>{app.once('error',()=>r(false));app.listen(port,'127.0.0.1',()=>r(true));});if(ok)break;if(tries>50)throw new Error('kein freier Port');}
  const studio=createStudioServer({filename:path.join(dir,'studio.sqlite'),origin,previewOrigin,seedProjects:true,liveHost:'127.0.0.1',liveSource:'127.0.0.1'});
  await new Promise(r=>studio.server.listen(44601,'127.0.0.1',r));await new Promise(r=>studio.previewServer.listen(44602,'127.0.0.1',r));
  t.after(async()=>{app.close();await new Promise(r=>studio.server.close(r));studio.previewServer.close();studio.db.close();rmSync(dir,{recursive:true,force:true});});
@@ -30,7 +32,7 @@ test('a live preview from the server worker becomes a secret link that proxies t
  const owner=await request('/api/auth/register',{invite:createInvite(studio.db,'o@fixture.invalid','owner'),name:'O',password:'fixture-password-1234'});
  const host={models:[],status:'disabled',allowTeam:false,projects:[],codex:'disabled',development:[{id:'website',setupVersion:1,check:true,preview:true,allowCodex:false,publish:false}]};
  async function worker(kind){
-  const d=(await request('/api/development',{action:'device',name:kind},owner.cookie)).data;
+  const d=(await request('/api/development',{action:'device',name:kind},owner.cookie)).data;if(kind==='server')grantServerWorker(studio.db,d.id);
   await request('/api/runner/capabilities',{...host,host:{kind,os:'linux',arch:'x64',node:'v24',cpus:1,memoryMb:2048}},null,d.token);
   await request('/api/runner/poll',{},null,d.token);
   const prepared=(await request('/api/development',{action:'job',device:d.id,project:'website',operation:'prepare'},owner.cookie)).data;

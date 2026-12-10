@@ -29,9 +29,16 @@ export function publicAddress(address){
  return false;
 }
 
+/** An address the model chooses can carry data out (in the path or the query). Short addresses only: enough for a
+ * page, too little to send project content along (security review, 09.12.2026). Redirects come from the site, not
+ * from the model, and are not capped this way. */
+export const WEB_URL_LIMITS=Object.freeze({url:300,query:100});
 /** The URL an agent may read: https, default port, a host name (no IP literal), no credentials. */
-export function checkWebUrl(value){
+export function checkWebUrl(value,{limits=null}={}){
+ if(limits&&String(value??'').length>limits.url)throw fail(400,`Adresse zu lang (höchstens ${limits.url} Zeichen).`);
  let url;try{url=new URL(value);}catch{throw fail(400,'Keine gültige Adresse.');}
+ if(limits&&url.href.length>limits.url)throw fail(400,`Adresse zu lang (höchstens ${limits.url} Zeichen).`);
+ if(limits&&url.search.length>limits.query+1)throw fail(400,`Der Teil nach „?“ ist zu lang (höchstens ${limits.query} Zeichen).`);
  if(url.protocol!=='https:')throw fail(400,'Nur https-Adressen.');
  if(url.username||url.password)throw fail(400,'Adressen mit Zugangsdaten sind nicht erlaubt.');
  if(url.port&&url.port!=='443')throw fail(400,'Nur der normale https-Port.');
@@ -78,7 +85,7 @@ function fetchOnce(url,address,{timeoutMs,bytes}){
 
 /** Read one public page as text for an agent. */
 export async function readWebPage(value,{lookup=dns.lookup,limits=WEB_LIMITS,request=fetchOnce}={}){
- let url=checkWebUrl(value);
+ let url=checkWebUrl(value,{limits:WEB_URL_LIMITS});
  for(let hop=0;hop<=limits.redirects;hop++){
   const address=await resolvePublic(url.hostname,lookup);
   const r=await request(url,address,limits);

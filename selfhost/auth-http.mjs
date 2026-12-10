@@ -3,7 +3,7 @@ import {can} from './project-roles.mjs';
 import {practiceOwner} from './practice.mjs';
 import {metadata,storeMetadata} from './team-model.mjs';
 import { accountEmail, digest, passwordHash, passwordValid, createInvite, transaction } from './store.mjs';
-import { noteInvite, consumeInvite, isRemoved, openInvites, checkInviteProjects, mayManageInvite, photoKey, withdrawInvite, proposeInvite, inviteRequests, decideRequest, removeMember } from './team-access.mjs';
+import { noteInvite, consumeInvite, isRemoved, openInvites, checkInviteProjects, mayManageInvite, photoKey, withdrawInvite, proposeInvite, inviteRequests, decideRequest, removeMember, endConnectionsAfterPasswordChange } from './team-access.mjs';
 
 // Studio stores small raster portraits. Validate dimensions before a browser decodes them.
 function smallJpeg(bytes) {
@@ -29,10 +29,15 @@ function smallJpeg(bytes) {
  * per-source cap. Forwarded addresses are ignored unless an exact trusted
  * socket proxy was configured by the operator.
  */
+let dummy;
+const dummyHash = () => dummy ??= passwordHash(digest(String(Math.random())));
+
 export function createAuthHttpRoute({
   db,
   origin,
   sessionCookie,
+  sessionToken = req => req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + sessionCookie + '=([\\w-]+)'))?.[1],
+  clearSessionCookies = () => [`${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`],
   user,
   session,
   readJSON,
@@ -122,7 +127,9 @@ export function createAuthHttpRoute({
       }), await readJSON(req));
       if (!loginLimiter.consumeAccount(v.email)) throw fail(429, 'Bitte eine Minute warten.');
       const m = db.prepare('SELECT * FROM members WHERE email=?').get(v.email.toLowerCase());
-      if (!m || !passwordValid(v.password, m.password) || isRemoved(db, m.id)) throw fail(401, 'E-Mail oder Passwort stimmen nicht.');
+      // Unknown e-mail: check against a dummy hash anyway, so the answer time does not tell which accounts exist.
+      const valid = passwordValid(v.password, m ? m.password : dummyHash());
+      if (!m || !valid || isRemoved(db, m.id)) throw fail(401, 'E-Mail oder Passwort stimmen nicht.');
       session(res, m.id);
       send({
         ok: true
@@ -175,9 +182,10 @@ export function createAuthHttpRoute({
       return true;
     }
     if (route === '/api/auth/logout' && method === 'POST') {
-      const t = req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + sessionCookie + '=([\\w-]+)'))?.[1];
+      const t = sessionToken(req);
       if (t) db.prepare('DELETE FROM sessions WHERE hash=?').run(digest(t));
-      res.setHeader('Set-Cookie', `${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+      // Same attributes as the session cookie (Secure over HTTPS), and the old cookie name too.
+      res.setHeader('Set-Cookie', clearSessionCookies());
       send({
         ok: true
       });
@@ -263,10 +271,12 @@ export function createAuthHttpRoute({
       const v = parse(z.object({ current: z.string().min(1).max(200), password: z.string().min(12).max(200) }), await readJSON(req, 2048));
       if (!loginLimiter.consumeAccount(m.email)) throw fail(429, 'Bitte eine Minute warten.');
       if (!passwordValid(v.current, m.password)) throw fail(403, 'Das bisherige Passwort stimmt nicht.');
-      const t = req.headers.cookie?.match(new RegExp('(?:^|;\\s*)' + sessionCookie + '=([\\w-]+)'))?.[1];
+      const t = sessionToken(req);
       transaction(db, () => {
         db.prepare('UPDATE members SET password=? WHERE id=?').run(passwordHash(v.password), m.id);
         db.prepare('DELETE FROM sessions WHERE member=? AND hash<>?').run(m.id, t ? digest(t) : '');
+        // Whoever knew the old password may have connected a computer or an AI assistant: those end too.
+        endConnectionsAfterPasswordChange(db, m.id);
       });
       send({ ok: true });
       return true;

@@ -6,6 +6,8 @@ Wants=network-online.target
 [Service]
 DynamicUser=yes
 Environment=EGRESS_LISTEN=127.0.0.60:3128
+# Second listener: the narrow way out for Codex units (ChatGPT sign-in and code runs only).
+Environment=EGRESS_CODEX_LISTEN=127.0.0.61:3128
 EnvironmentFile=-/etc/schmaqq-worker/egress.env
 ExecStart=/usr/local/lib/schmaqq-worker/node/bin/node /usr/local/lib/schmaqq-worker/current/selfhost/deploy/worker/egress-proxy.mjs
 Restart=on-failure

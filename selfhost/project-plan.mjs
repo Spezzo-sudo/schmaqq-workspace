@@ -3,6 +3,12 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 
 export const PLAN_FILE='studio.project.json';
+/** Ports a live preview may use (09.12.2026, Sicherheitsprüfung Stufe 2). The preview proxy forwards to the
+ * live address on this port; a fixed range keeps other services of the server (which may also listen there)
+ * out of reach. Checked in the project plan, by the runner and again by Studio when the preview is reported. */
+export const LIVE_PORT_MIN=3000,LIVE_PORT_MAX=3999;
+export const livePort=port=>Number.isInteger(port)&&port>=LIVE_PORT_MIN&&port<=LIVE_PORT_MAX;
+export const livePortText=`Port von ${LIVE_PORT_MIN} bis ${LIVE_PORT_MAX}`;
 const fail=message=>{throw new Error(message);};
 const command=value=>Array.isArray(value)&&value.length>0&&value.length<=30&&value.every(s=>typeof s==='string'&&s.length>0&&s.length<=4096&&!s.includes('\0'));
 const program=value=>typeof value==='string'&&/^[\w.+-]{1,100}$/.test(value)&&!value.startsWith('-');
@@ -38,7 +44,7 @@ export function validateProjectPlan(value){
  if(value.preview){
   const p=value.preview;
   if(p.serve){
-   if(Object.keys(p).some(k=>k!=='serve')||Object.keys(p.serve).some(k=>!['argv','port'].includes(k))||!command(p.serve.argv)||!Number.isInteger(p.serve.port)||p.serve.port<1024||p.serve.port>65535)fail('Live-Vorschau benötigt eine Argumentliste und einen Port von 1024 bis 65535.');
+   if(Object.keys(p).some(k=>k!=='serve')||Object.keys(p.serve).some(k=>!['argv','port'].includes(k))||!command(p.serve.argv)||!livePort(p.serve.port))fail('Live-Vorschau benötigt eine Argumentliste und einen '+livePortText+'.');
    preview={serve:{argv:p.serve.argv,port:p.serve.port}};
   }else{
    if(Object.keys(p).some(k=>!['build','directory'].includes(k))||!command(p.build)||!projectDirectory(p.directory))fail('Statische Vorschau benötigt Build-Befehl und einen relativen Ausgabeordner.');
