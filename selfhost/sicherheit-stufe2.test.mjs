@@ -114,7 +114,7 @@ test('a live preview forwards only to the fixed live port range, never to other 
 });
 
 test('over HTTPS the session cookie is __Host- bound; old sessions move over once; logout clears both with Secure',async t=>{
- const f=await fixture(t,{origin:'https://studio.fixture.invalid',previewOrigin:'https://preview.fixture.invalid'});
+ const f=await fixture(t,{origin:'https://studio.fixture.invalid',previewOrigin:'https://preview.fixture.invalid',legacyCookieUntil:Date.now()+86400000});
  const call=(route,value,cookie)=>fetch(f.base+route,{method:value?'POST':'GET',headers:{...(value?{Origin:'https://studio.fixture.invalid','Content-Type':'application/json'}:{}),...(cookie?{Cookie:cookie}:{})},body:value?JSON.stringify(value):undefined});
  const r=await call('/api/auth/register',{invite:createInvite(f.app.db,'a@fixture.invalid','owner'),name:'A',password:'fixture-password-1234'});
  const set=r.headers.getSetCookie();
@@ -129,6 +129,9 @@ test('over HTTPS the session cookie is __Host- bound; old sessions move over onc
  const cookies=moved.headers.getSetCookie();
  assert.ok(cookies.some(c=>c.startsWith('__Host-studio_session='+old+';')&&/Max-Age=3[56]\d\d/.test(c)&&/Secure/.test(c)),cookies.join(' | '));
  assert.ok(cookies.some(c=>/^studio_session=; .*Max-Age=0; Secure$/.test(c)),'the old cookie is removed');
+ // Session fixation: an old-name cookie planted next to a __Host- cookie is never used or moved.
+ const planted=await call('/api/rooms',null,'__Host-studio_session=bogus; studio_session='+old);
+ assert.equal(planted.status,401);assert.deepEqual(planted.headers.getSetCookie(),[]);
  // An unknown old cookie is not moved.
  assert.deepEqual((await call('/api/rooms',null,'studio_session='+token())).headers.getSetCookie(),[]);
  // Logout ends the session and clears both names, with Secure.
@@ -137,6 +140,7 @@ test('over HTTPS the session cookie is __Host- bound; old sessions move over onc
  const cleared=out.headers.getSetCookie();
  assert.ok(cleared.some(c=>/^__Host-studio_session=; .*Max-Age=0; Secure$/.test(c)),cleared.join(' | '));
  assert.ok(cleared.some(c=>/^studio_session=; .*Max-Age=0; Secure$/.test(c)));
+ assert.ok(cleared.some(c=>/^studio_session=; .*Domain=fixture\.invalid; Max-Age=0; Secure$/.test(c)),'also a cookie planted for the parent domain');
  assert.equal((await call('/api/rooms',null,'__Host-studio_session='+old)).status,401);
  // Browser protections on every app response; HSTS only over HTTPS.
  const page=await call('/');
@@ -256,4 +260,33 @@ test('the operator registration marks the new worker as server worker; a grant s
  recordHost(check,'other',host('server'));assert.equal(metadata(check,'executor:v1:host:other').kind,'pc');
  grantServerWorker(check,'other');assert.equal(metadata(check,'executor:v1:host:other').kind,'server');
  revokeServerWorker(check,'other');assert.equal(metadata(check,'executor:v1:host:other').kind,'pc');assert.equal(deviceHost(check,'other').kind,'pc');
+});
+
+test('after the move period the old cookie name no longer signs anyone in',async t=>{
+ const {LEGACY_SESSION_COOKIE_UNTIL}=await import('./server.mjs');
+ assert.equal(new Date(LEGACY_SESSION_COOKIE_UNTIL).toISOString(),'2026-12-17T00:00:00.000Z');
+ const f=await fixture(t,{origin:'https://studio.fixture.invalid',previewOrigin:'https://preview.fixture.invalid',legacyCookieUntil:Date.now()-1});
+ await fetch(f.base+'/api/auth/register',{method:'POST',headers:{Origin:'https://studio.fixture.invalid','Content-Type':'application/json'},body:JSON.stringify({invite:createInvite(f.app.db,'a@fixture.invalid','owner'),name:'A',password:'fixture-password-1234'})});
+ const old=token();f.app.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(old),f.idOf('a'),Date.now()+3600000);
+ const r=await fetch(f.base+'/api/rooms',{headers:{Cookie:'studio_session='+old}});
+ assert.equal(r.status,401);assert.deepEqual(r.headers.getSetCookie(),[]);
+ assert.equal((await fetch(f.base+'/api/rooms',{headers:{Cookie:'__Host-studio_session='+old}})).status,200);
+});
+
+test('connections and sign-in routes read the session cookie without recursing when no reader is passed',async()=>{
+ const {readFileSync}=await import('node:fs');
+ for(const file of ['./oidc.mjs','./connections.mjs']){
+  const source=readFileSync(new URL(file,import.meta.url),'utf8');
+  assert.match(source,/const sessionOf=sessionToken\?\?\(req=>cookie\(req,sessionCookie\)\);/,file);
+ }
+ const {createConnectionRoutes}=await import('./connections.mjs');
+ const dir=mkdtempSync(path.join(os.tmpdir(),'studio-sec2-conn-'));
+ const db=openStore(path.join(dir,'s.sqlite'),{seedProjects:false});
+ try{
+  db.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run('m','M','m@fixture.invalid','x','owner',1);
+  const route=createConnectionRoutes({db,origin:'http://127.0.0.1:1',sessionCookie:'studio_session',user:()=>({id:'m'}),provider:{authorizationUrl:()=>'https://github.example/login',configured:true}});
+  const headers={};const res={setHeader:(k,v)=>{headers[k]=v;},writeHead(){},end(){}};
+  const url=new URL('http://127.0.0.1:1/api/connections/github/start');
+  await route({route:'/api/connections/github/start',method:'POST',req:{headers:{cookie:'studio_session=abc'}},res,url,send:()=>{}}).catch(e=>{if(e instanceof RangeError)throw e;});
+ }finally{db.close();rmSync(dir,{recursive:true,force:true});}
 });

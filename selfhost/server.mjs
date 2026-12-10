@@ -39,6 +39,9 @@ import { openStore,digest,token,transaction,sweepExpired } from './store.mjs';
 import {resolveDevice,placementView,setPlacement,placementModes,executors,deviceHost,migrateServerWorkers,serverWorkerKey} from './placement.mjs';
 import {validateProjectPlan,livePort,livePortText,LIVE_PORT_MIN,LIVE_PORT_MAX} from './project-plan.mjs';
 
+// Until then a session under the old cookie name (before __Host-) is still accepted and moved over: deploy date of
+// the change (10.12.2026) plus the 7-day session lifetime. Afterwards only __Host-studio_session counts over HTTPS.
+export const LEGACY_SESSION_COOKIE_UNTIL=Date.parse('2026-12-17T00:00:00Z');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const dataDir=path.resolve(process.env.STUDIO_DATA_DIR??path.join(root,'.studio'));
 const uuid=()=>randomUUID(),now=()=>Date.now();
@@ -48,7 +51,7 @@ const text=z.string().trim().min(1).max(160),id=z.string().regex(/^[\w-]{1,100}$
 function fail(status,message){return Object.assign(new Error(message),{status});}
 async function readJSON(req,limit=160000){const parts=[];let size=0;for await(const part of req){size+=part.length;if(size>limit)throw fail(413,'Eingabe zu lang.');parts.push(part);}try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{throw fail(400,'Ungültiges JSON.');}}
 function parse(schema,data){const r=schema.safeParse(data);if(!r.success)throw fail(400,'Bitte Eingaben prüfen.');return r.data;}
-export function createStudioServer({oidcProvider,githubProvider,pullRequestReader,githubApp, demoMode=false,seedProjects=demoMode,sessionCookie='studio_session',filename=path.join(dataDir,'studio.sqlite'),origin=process.env.STUDIO_ORIGIN??'http://127.0.0.1:4310',previewOrigin=process.env.STUDIO_PREVIEW_ORIGIN??'http://127.0.0.1:4311',staticDir=path.join(root,'studio-dist'),trustedProxyIps=process.env.STUDIO_TRUSTED_PROXY_IPS??'',resetMailer=undefined,recoveryNow=Date.now,pluginClients=JSON.parse(process.env.STUDIO_PLUGIN_CLIENTS??'[]'),pluginDynamicClients=process.env.STUDIO_PLUGIN_DYNAMIC_CLIENTS==='1',pluginFetchMetadata,pluginClientHosts=process.env.STUDIO_PLUGIN_CLIENT_HOSTS?process.env.STUDIO_PLUGIN_CLIENT_HOSTS.split(','):undefined,liveHost=process.env.STUDIO_LIVE_HOST??'127.0.0.70',liveSource=process.env.STUDIO_LIVE_SOURCE??'127.0.0.71',hermesWorkersFile=process.env.STUDIO_HERMES_WORKERS_FILE??'',hermesWorkers=undefined}={}){
+export function createStudioServer({oidcProvider,githubProvider,pullRequestReader,githubApp, demoMode=false,seedProjects=demoMode,sessionCookie='studio_session',filename=path.join(dataDir,'studio.sqlite'),origin=process.env.STUDIO_ORIGIN??'http://127.0.0.1:4310',previewOrigin=process.env.STUDIO_PREVIEW_ORIGIN??'http://127.0.0.1:4311',staticDir=path.join(root,'studio-dist'),trustedProxyIps=process.env.STUDIO_TRUSTED_PROXY_IPS??'',resetMailer=undefined,recoveryNow=Date.now,pluginClients=JSON.parse(process.env.STUDIO_PLUGIN_CLIENTS??'[]'),pluginDynamicClients=process.env.STUDIO_PLUGIN_DYNAMIC_CLIENTS==='1',pluginFetchMetadata,pluginClientHosts=process.env.STUDIO_PLUGIN_CLIENT_HOSTS?process.env.STUDIO_PLUGIN_CLIENT_HOSTS.split(','):undefined,liveHost=process.env.STUDIO_LIVE_HOST??'127.0.0.70',liveSource=process.env.STUDIO_LIVE_SOURCE??'127.0.0.71',hermesWorkersFile=process.env.STUDIO_HERMES_WORKERS_FILE??'',hermesWorkers=undefined,legacyCookieUntil=LEGACY_SESSION_COOKIE_UNTIL}={}){
  if(!/^[a-z_]{1,60}$/.test(sessionCookie))throw new Error('Ungültiger Sitzungsname.');
  if(!Array.isArray(pluginClients)||pluginClients.length>20)throw new Error('Ungueltige Plugin-Clientliste.');
  if(new URL(origin).origin===new URL(previewOrigin).origin)throw new Error('Studio und Vorschau benötigen unterschiedliche Origins.');
@@ -68,17 +71,23 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
  // Over HTTPS the session cookie carries the __Host- prefix: only this exact host, only Secure, Path=/ (09.12.2026).
  // The old name is still read, so nobody signed in is thrown out; the next request moves it to the new name.
  const cookieName=secure?'__Host-'+sessionCookie:sessionCookie;
+ const hasCookie=(req,name)=>(req.headers.cookie??'').split(';').some(part=>part.slice(0,part.indexOf('=')).trim()===name);
  const cookieValue=(req,name)=>{for(const part of (req.headers.cookie??'').split(';')){const i=part.indexOf('=');if(i>0&&part.slice(0,i).trim()===name){const v=part.slice(i+1).trim();return /^[\w-]{1,200}$/.test(v)?v:undefined;}}return undefined;};
- const sessionToken=req=>cookieValue(req,cookieName)??(secure?cookieValue(req,sessionCookie):undefined);
+ // The old name is accepted only during the move (deploy 10.12.2026 + 7 days, then all old sessions have expired
+ // anyway) and never next to a __Host- cookie: a cookie planted for the parent domain must not fix someone's session.
+ const legacyAccepted=req=>secure&&now()<legacyCookieUntil&&!hasCookie(req,cookieName);
+ const sessionToken=req=>hasCookie(req,cookieName)?cookieValue(req,cookieName):legacyAccepted(req)?cookieValue(req,sessionCookie):undefined;
  const sessionCookieHeader=(value,age)=>`${cookieName}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${secure?'; Secure':''}`;
  const legacyCookieClear=secure?[`${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0; Secure`]:[];
- const clearSessionCookies=()=>[sessionCookieHeader('',0),...legacyCookieClear];
+ // On logout the old name is also removed where it could have been planted for the whole domain (e.g. schmaqq.com).
+ const parentDomain=(()=>{const h=new URL(origin).hostname;return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(h)&&!/^\d+(\.\d+){3}$/.test(h)?h.split('.').slice(-2).join('.'):null;})();
+ const clearSessionCookies=()=>[sessionCookieHeader('',0),...legacyCookieClear,...(secure&&parentDomain?[`${sessionCookie}=; HttpOnly; SameSite=Strict; Path=/; Domain=${parentDomain}; Max-Age=0; Secure`]:[])];
  function user(req){const memberId=internalMembers.get(req);if(memberId){const member=db.prepare('SELECT * FROM members WHERE id=?').get(memberId);if(!member||isRemoved(db,member.id))throw fail(401,'Mitglied nicht mehr vorhanden.');return member;}const cookie=sessionToken(req);if(!cookie)throw fail(401,'Bitte anmelden.');const m=db.prepare('SELECT members.* FROM sessions JOIN members ON member=members.id WHERE hash=? AND expires>?').get(digest(cookie),now());if(!m)throw fail(401,'Bitte erneut anmelden.');if(isRemoved(db,m.id))throw fail(401,'Dieses Konto wurde aus dem Team entfernt.');return m;}
  function device(req){const t=req.headers.authorization?.match(/^Bearer ([\w-]+)$/)?.[1];if(!t)throw fail(401,'Geräteanmeldung fehlt.');const d=db.prepare('SELECT * FROM devices WHERE hash=? AND revoked=0').get(digest(t));if(!d)throw fail(401,'Gerätezugang ungültig.');return d;}
  function session(res,member){const t=token();db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(t),member,now()+7*86400000);res.setHeader('Set-Cookie',[sessionCookieHeader(t,604800),...legacyCookieClear]);}
  /** One-time move of a still valid session from the old cookie name to the __Host- name. */
  function migrateSessionCookie(req,res){
-  if(!secure||cookieValue(req,cookieName))return;
+  if(!legacyAccepted(req))return;
   const old=cookieValue(req,sessionCookie);if(!old)return;
   const row=db.prepare('SELECT expires FROM sessions WHERE hash=? AND expires>?').get(digest(old),now());if(!row)return;
   res.setHeader('Set-Cookie',[sessionCookieHeader(old,Math.max(1,Math.floor((row.expires-now())/1000))),...legacyCookieClear]);
