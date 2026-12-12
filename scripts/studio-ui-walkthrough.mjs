@@ -102,6 +102,16 @@ try{
  await post('/api/agent-worker/tool',{run:job.run,lease:job.lease,callId:randomUUID().slice(0,16),tool:'plan.propose',args:{goal:'Website für das Café',tasks:[
   {title:'Startseite mit Öffnungszeiten für das Café und alle Veranstaltungen im ganzen Jahr',done_when:'Öffnungszeiten stehen oben.',kind:'code',who:'Otto'},{title:'Texte liefern',done_when:'Zwei Sätze liegen vor.',kind:'general',who:'Mensch'}],hire:[]}},worker);
  await post('/api/agent-worker/finish',{run:job.run,lease:job.lease,status:'completed',output:'Gerne, hier ist ein Plan.'},worker);
+ for(const width of [320,390,768,1440]){
+  expect(await screen('zentrale-'+width,'/',width,async p=>{
+   const row=p.getByRole('button',{name:/Website für das Café.*Plan prüfen/});
+   await row.waitFor();
+   if(await p.locator('.ui-start').evaluate(e=>e.scrollWidth>e.clientWidth))throw new Error('Zentrale zu breit');
+  }),'Wartet auf dich'.toUpperCase());
+ }
+ expect(await screen('entscheidung','/',390,async p=>{
+  await p.getByRole('button',{name:/Website für das Café.*Plan prüfen/}).click();
+ }),'Plan annehmen');
  expect(await screen('04-plan','/?p='+project,390,async p=>{
   const bottom=await p.locator('.ui-stream').evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop);
   if(bottom>1)throw new Error('Chat öffnet nicht bei der neuesten Nachricht.');
@@ -274,6 +284,26 @@ try{
   await page.getByText('Dieses Projekt ist archiviert.',{exact:true}).waitFor();
   await page.screenshot({path:path.join(out,'archivhinweis-390.png')});
  }),'Archiv öffnen');
+ // Stress the list without creating persistent tasks or changing project membership.
+ await screen('zentrale-20','/',390,async page=>{
+  await page.route('**/api/team',route=>route.fulfill({json:{tasks:Array.from({length:20},(_,i)=>({
+   id:'fixture-'+i,title:'Arbeit '+(i+1),project,assignee:me,status:'todo',
+   contract:{kind:'general',cancelled:false,blocked:''},completion:{ready:false,result:null}
+  }))}}));
+  await page.reload();
+  await page.getByRole('button',{name:'Alle 20 anzeigen'}).click();
+  await page.getByText('Arbeit 20',{exact:true}).waitFor();
+  if(await page.locator('.ui-inbox .ui-row').count()!==20)throw new Error('Unvollständige Aufgabenliste');
+ });
+ await screen('zentrale-ausfall','/',390,async page=>{
+  await page.route('**/api/overview',route=>route.fulfill({status:503,json:{error:'Test'}}));
+  await page.reload();
+  await page.getByRole('alert').getByText('Nochmal').waitFor();
+  if((await page.locator('body').innerText()).includes('Keine offenen Schritte'))throw new Error('Falsche Entwarnung');
+  await page.unroute('**/api/overview');
+  await page.getByRole('button',{name:'Nochmal'}).click();
+  await page.getByRole('alert').waitFor({state:'hidden'});
+ });
  if(errors.length)throw new Error('Fehler auf der Seite:\n'+errors.join('\n'));
  console.log('WALKTHROUGH=PASS ('+out+')');
 }finally{await browser.close();app.server.close();app.previewServer.close();rmSync(dir,{recursive:true,force:true});}

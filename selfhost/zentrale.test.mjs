@@ -126,3 +126,31 @@ test('plan limits: read from the session log, the window length decides which is
  assert.equal(limitsOf({short:{used:'x'}},1),null);
  assert.deepEqual(limitsOf({week:{used:150,minutes:10080,resets:5}},1),{short:null,week:{used:100,minutes:10080,resets:5},reached:false,at:1});
 });
+
+test('decisions belong to their owner and disappear after a decision, failures disappear on retry',async t=>{
+ const {app,marco,markus,get,say,project,lead}=await fixture(t);
+ const db=app.db,read=async m=>(await get('/api/overview',m.cookie)).data;
+ const message=await say(marco,'Plan'),id=randomUUID(),now=Date.now();
+ db.prepare("UPDATE workspace_meta SET value=json_set(value,'$.proposal',?) WHERE key=?").run(id,'room:v1:message:'+message);
+ db.prepare("INSERT INTO agent_proposals VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(id,randomUUID(),marco.id,project,lead.id,message,'Plan A','{"tasks":[],"hire":[]}','plan','pending',message,null,null,null,now,now);
+ assert.deepEqual((await read(marco)).decisions.map(d=>d.card.id),[id]);
+ assert.deepEqual((await read(markus)).decisions,[]);
+ db.prepare("UPDATE agent_proposals SET status='rejected' WHERE id=?").run(id);
+ assert.deepEqual((await read(marco)).decisions,[]);
+ const run=(status,time)=>db.prepare("INSERT INTO agent_runs(id,owner,project,agent,source_message,model,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)").run(randomUUID(),marco.id,project,lead.id,message,'test',status,time,time);
+ run('failed',now);
+ assert.equal((await read(marco)).failures.length,1);
+ assert.deepEqual((await read(markus)).failures,[]);
+ db.prepare("UPDATE agent_runs SET status='completed' WHERE source_message=?").run(message);
+ assert.deepEqual((await read(marco)).failures,[]);
+});
+
+test('undelivered private requests appear only for the sender after the grace period',async t=>{
+ const {app,marco,markus,get,say,lead}=await fixture(t);
+ const id=await say(marco,'Bitte planen',{recipient:lead.id,direct:true});
+ app.db.prepare('UPDATE messages SET created=? WHERE id=?').run(Date.now()-10000,id);
+ const own=(await get('/api/overview',marco.cookie)).data.failures;
+ assert.equal(own[0].errorCode,'not-started');
+ assert.equal(own[0].chat,'agent:'+lead.id);
+ assert.deepEqual((await get('/api/overview',markus.cookie)).data.failures,[]);
+});

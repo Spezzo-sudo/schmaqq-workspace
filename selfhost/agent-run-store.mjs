@@ -183,3 +183,14 @@ export function visibleProposal(db, id) {
   const p = db.prepare('SELECT * FROM agent_proposals WHERE id=?').get(id);
   return p && p.status !== 'draft' && p.status !== 'discarded' ? p : null;
 }
+
+// A message survived, but the request never reached the agent. Same window on Start and in chat.
+export function unansweredRequests(db,owner,project,now){
+  return db.prepare(`SELECT m.id,m.created,json_extract(x.value,'$.topicTask') AS task,json_extract(x.value,'$.recipient') AS agent FROM messages m
+      JOIN workspace_meta x ON x.key='room:v1:message:'||m.id
+      WHERE m.channel=? AND m.author=? AND m.created BETWEEN ? AND ?
+        AND json_extract(x.value,'$.origin')='human' AND json_extract(x.value,'$.recipientKind')='agent'
+        AND json_extract(x.value,'$.senderAgent') IS NULL AND json_extract(x.value,'$.handoff') IS NULL
+        AND NOT EXISTS(SELECT 1 FROM agent_runs r WHERE r.owner=m.author AND r.agent=json_extract(x.value,'$.recipient') AND r.source_message=m.id)
+      ORDER BY m.created DESC LIMIT 10`).all(project, owner, now - 24 * 3600 * 1000, now - 5000);
+}

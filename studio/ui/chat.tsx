@@ -130,7 +130,7 @@ function Bubble({m,me,place,agent,to,photo,canTalk,marking,onMark,onOpenTask,onD
 }
 
 /** A plan, a task or a hire the lead proposes. Only the person who asked decides. */
-function ProposalCard({p,busy,onDecide,onOpenTask,nameOf}:{p:Proposal;busy:boolean;onDecide:(d:'accept'|'reject')=>void;onOpenTask:(t:string)=>void;nameOf:(id:string)=>string}){
+export function ProposalCard({p,busy,onDecide,onOpenTask,nameOf}:{p:Proposal;busy:boolean;onDecide:(d:'accept'|'reject')=>void;onOpenTask:(t:string)=>void;nameOf:(id:string)=>string}){
  const kind=p.kind==='plan'?'Plan':p.kind==='hire'?'Einstellen':'Aufgabe';
  const job=p.kind==='hire'?JOBS.find(j=>j.role===p.hire?.role):null;
  return <div className={'ui-proposal '+p.status}>

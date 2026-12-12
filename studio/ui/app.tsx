@@ -48,19 +48,23 @@ export default function StudioApp({user}:{user:{userId:string;displayName:string
  },[]);
  useEffect(()=>{const f=()=>{setRoute(readRoute());setMenu(history.state?.studioMenu===true);};addEventListener('popstate',f);return()=>removeEventListener('popstate',f);},[]);
 
+ const generation=useRef(0);
  const reload=useCallback(async()=>{
-  const project=current.current;
+  const project=current.current,request=++generation.current;
   try{
-   const [p,t,m,a,r,roleState]=await Promise.all([api<{rooms:Project[]}>('/api/rooms'),api<Team>('/api/team'),api<{members:Member[]}>('/api/workspace'),
+   const [p,t,m,a,r,roleState,o]=await Promise.all([api<{rooms:Project[]}>('/api/rooms'),api<Team>('/api/team'),api<{members:Member[]}>('/api/workspace'),
     api<{resources:Resource[]}>('/api/ai').catch(()=>({resources:[]})),project?api<RoomState>('/api/room?project='+q(project)):Promise.resolve(null),
-    project?api<Roles>('/api/project-roles?project='+q(project)).catch(()=>null):Promise.resolve(null)]);
-   // Start shows the overview across all projects; inside a project it is not needed.
-   if(!project)void api<Overview>('/api/overview').then(o=>{if(!current.current)setOverview(o);}).catch(()=>{});
+    project?api<Roles>('/api/project-roles?project='+q(project)).catch(()=>null):Promise.resolve(null),
+    project?Promise.resolve(null):api<Overview>('/api/overview').catch(()=>null)]);
+   if(request!==generation.current||project!==current.current)return;
+   const complete=o&&o.rights&&o.decisions&&o.failures&&p.rooms.every(room=>o.rights[room.id]);
+   setOverview(complete?o:null);
    setProjects(p.rooms);setTeam(t);setMembers(m.members);setResources(a.resources);
    if(project===current.current)setProjectData({project,room:r,roles:roleState});
-   setError('');
+   setError(project||complete?'':'Übersicht unvollständig. Bitte erneut laden.');
   }catch(e){
-   if(project===current.current){
+   if(request===generation.current&&project===current.current){
+    setOverview(null);
     const error=e as Error & {status?:number};
     if(project&&(error.status===403||error.status===404)){
      setProjectData({project:'',room:null,roles:null});
@@ -70,7 +74,7 @@ export default function StudioApp({user}:{user:{userId:string;displayName:string
     setError(error.message);
    }
   }
-  finally{setLoaded(true);}
+  finally{if(request===generation.current)setLoaded(true);}
  },[go]);
  const reloadRuns=useCallback(async()=>{
   const project=current.current;
@@ -82,9 +86,9 @@ export default function StudioApp({user}:{user:{userId:string;displayName:string
  // Live: the server says "something changed here"; while agents work, look a bit more often.
  useEffect(()=>{
   let timer:ReturnType<typeof setTimeout>|undefined,alive=true;
-  const tick=async()=>{const busy=await reloadRuns();if(alive)timer=setTimeout(tick,busy?2500:15000);};
+  const tick=async()=>{const busy=await reloadRuns();if(alive&&!current.current&&!document.hidden)void reload();if(alive)timer=setTimeout(tick,busy?2500:15000);};
   timer=setTimeout(tick,2500);
-  const stop=onLiveSignal(signal=>{if(signal.type==='runs'){void reloadRuns();}else void reload();if(signal.project===current.current)void reloadRuns();});
+  const stop=onLiveSignal(signal=>{if(!current.current||signal.type!=='runs')void reload();if(signal.type==='runs'||signal.project===current.current)void reloadRuns();});
   const visible=()=>{if(!document.hidden){void reload();void reloadRuns();}};document.addEventListener('visibilitychange',visible);
   return()=>{alive=false;clearTimeout(timer);stop();document.removeEventListener('visibilitychange',visible);};
  },[reload,reloadRuns]);

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { digest, token, transaction } from './store.mjs';
 import { can, requirePermission } from './project-roles.mjs';
 import { agentsFor, buildRoomContext, listRoomTasks, insertRoomTask } from './room-http.mjs';
-import { agentRunStore, ensureAgentRunSchema } from './agent-run-store.mjs';
+import { unansweredRequests, agentRunStore, ensureAgentRunSchema } from './agent-run-store.mjs';
 import { ensureChatSchema, inheritScope, isShared, privateScope } from './chat-scope.mjs';
 import { codeReadiness, codeRunBlocker, queueAgentCodeRun } from './agent-code.mjs';
 import { readWebPage, WEB_URL_LIMITS } from './web-read.mjs';
@@ -324,13 +324,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
 
   /** My own questions to agents of the last day that never became a run (older than a moment, so a send in flight is not one). */
   function unstarted(owner, project, now) {
-    return db.prepare(`SELECT m.id,m.created,json_extract(x.value,'$.recipient') AS agent FROM messages m
-      JOIN workspace_meta x ON x.key='room:v1:message:'||m.id
-      WHERE m.channel=? AND m.author=? AND m.created BETWEEN ? AND ?
-        AND json_extract(x.value,'$.origin')='human' AND json_extract(x.value,'$.recipientKind')='agent'
-        AND json_extract(x.value,'$.senderAgent') IS NULL AND json_extract(x.value,'$.handoff') IS NULL
-        AND NOT EXISTS(SELECT 1 FROM agent_runs r WHERE r.owner=m.author AND r.agent=json_extract(x.value,'$.recipient') AND r.source_message=m.id)
-      ORDER BY m.created DESC LIMIT 10`).all(project, owner, now - 24 * 3600 * 1000, now - 5000)
+    return unansweredRequests(db,owner,project,now)
       .filter(row => activeAgent(project, row.agent))
       .map(row => ({
         id: 'unstarted:' + row.id, agent: row.agent, owner, project, message: row.id, status: 'failed',

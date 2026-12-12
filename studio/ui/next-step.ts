@@ -104,13 +104,15 @@ export function taskSummary(t:TaskSummaryInput,me:string,name:(id:string)=>strin
  if(t.awaitingLive)return {text:'Übernommen – noch nicht online',mine:t.assignee===me,group:t.assignee===me?'mine':'others'};
  if(t.status==='done')return {text:'Erledigt',mine:false,group:'done'};
  const own=t.assignee===me,who=t.assignee?name(t.assignee):'',r=t.completion.result;
- if(!t.assignee)return agent?{text:agent+' ist dran',mine:false,group:'others'}:{text:'Noch niemand kümmert sich darum',mine:false,group:'open'};
+ if(!t.assignee&&agent)return {text:agent+' ist dran',mine:false,group:'others'};
+ if(!t.assignee)return {text:'Noch niemand kümmert sich darum',mine:false,group:'open'};
  if(t.contract.blocked)return {text:'Hängt fest: '+t.contract.blocked,mine:own,group:own?'mine':'others'};
  const waiting=r&&(t.contract.kind==='code'?r.shared&&!r.integrated:t.contract.requiresReview)&&r.state!=='approved';
  if(r&&waiting&&r.state==='changes_requested')return r.owner===me?{text:'Änderung gewünscht – bitte überarbeiten',mine:true,group:'mine'}:{text:who+' überarbeitet es',mine:false,group:'others'};
  if(r&&waiting)return r.owner===me?(selfApprove?{text:'Selbst anschauen und freigeben',mine:true,group:'mine'}:{text:'Wartet darauf, dass jemand es anschaut',mine:false,group:'others'}):canReview?{text:'Bitte anschauen und freigeben',mine:true,group:'mine'}:{text:'Wartet auf die Freigabe',mine:false,group:'others'};
  if(t.completion.ready)return own?{text:'Fertig – bitte abschliessen',mine:true,group:'mine'}:{text:who+' kann abschliessen',mine:false,group:'others'};
  if(r&&t.contract.kind==='code'&&r.state==='approved'&&!r.integrated)return r.owner===me?{text:'Freigegeben – bitte übernehmen',mine:true,group:'mine'}:{text:'Freigegeben – '+who+' übernimmt',mine:false,group:'others'};
+ if(agent)return {text:agent+' ist dran',mine:false,group:'others'};
  if(own)return {text:t.status==='todo'?'Du bist dran – noch nicht begonnen':'Du bist dran',mine:true,group:'mine'};
  return {text:who+' ist dran',mine:false,group:'others'};
 }
@@ -140,4 +142,20 @@ export function taskStages(t:StageInput):Stage[]{
   {label:'Übernehmen',detail:(t.own?'Du drückst':who+' drückt')+' „Übernehmen“'},
   {label:'Online',detail:t.liveMode==='merge'?'Geht beim Übernehmen von selbst online':t.liveMode==='manual'?(t.liveHow||'Ihr stellt sie selbst online')+' – danach „Ist jetzt online“':'Noch nicht festgelegt – unter Einstellungen'}
  ][i]}));
+}
+
+/** One destination per task. The project list and home use the same permission rules. */
+export function inboxTasks<T extends TaskSummaryInput & {project:string;id:string;agentRun?:unknown}>(tasks:T[],me:string,
+ rights:Record<string,{canReview:boolean;selfApprove:boolean}>,jobFailures:Record<string,string>={},running=new Set<string>()){
+ const waiting:{task:T;text:string}[]=[],blocked:{task:T;text:string}[]=[];
+ for(const task of tasks){
+  const access=rights[task.project];
+  if(!access)continue;
+  const summary=taskSummary(task,me,()=> 'Jemand',{...access,agent:task.agentRun||running.has(task.id)?'Team':undefined});
+  if(summary.group==='done')continue;
+  const reason=task.contract.blocked||jobFailures[task.id];
+  if(reason)blocked.push({task,text:reason});
+  else if(summary.mine)waiting.push({task,text:summary.text});
+ }
+ return {waiting,blocked};
 }

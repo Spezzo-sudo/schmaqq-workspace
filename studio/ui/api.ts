@@ -25,7 +25,12 @@ export type RoomState={project:Project;meta:{revision:number;archived?:boolean;r
 export type TeamChat={chat:string;kind:'agent'|'member';member:string;peer:string;last:number;excerpt:string};
 /** Start ("Zentrale"): everything across my projects in one answer. */
 export type PlanWindow={used:number;minutes:number|null;resets:number|null};
-export type Overview={projects:string[];agents:Agent[];at:number;
+export type Overview={
+ jobFailures:Record<string,string>;
+ rights:Record<string,{canReview:boolean;selfApprove:boolean}>;
+ decisions:{project:string;card:Proposal}[];
+ failures:{project:string;agent:string;message:string;created:number;task:string|null;chat:string;errorCode:string|null}[];
+ projects:string[];agents:Agent[];at:number;
  working:{kind:'answer'|'code';project:string;agent:string|null;status:string;started:number;step:string|null;task:string|null}[];
  moved:Record<string,number>;week:Record<string,{answers:number;messages:number;codeRuns:number}>;
  usage:{runs:number;reported:number;input:number;cached:number;output:number};

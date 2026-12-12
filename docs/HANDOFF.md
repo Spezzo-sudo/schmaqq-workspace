@@ -1,4 +1,4 @@
-# Übergabe – Stand 18.11.2026 (für Marco, ChatGPT/Codex, Claude)
+# Übergabe – Stand 12.12.2026 (für Marco, ChatGPT/Codex, Claude)
 
 Zuerst lesen: dieses Dokument, dann [OBERFLAECHE.md](OBERFLAECHE.md) (jeder Bildschirm, verbindlich),
 [CONCEPT_MESSENGER.md](CONCEPT_MESSENGER.md) (Konzept und „Später“), [DECISIONS.md](DECISIONS.md) (neueste oben),
@@ -8,13 +8,19 @@ Zuerst lesen: dieses Dokument, dann [OBERFLAECHE.md](OBERFLAECHE.md) (jeder Bild
 
 Eine **Firma im Messenger**. Ein Projekt ist ein Chat für Menschen und Agenten. Agenten sind Angestellte mit einem Job
 (Entwicklung ändert Code, Recherche sucht im Internet, Prüfung prüft). **Herr Grau** leitet: plant, verteilt, stellt ein
-(höchstens 6 im Team, pro Job einer). **Menschen reden und geben frei**; Code ändern die Agenten.
+(höchstens 5 im Team, pro Job einer). **Menschen reden und geben frei**; Code ändern die Agenten.
 
 Ablauf: Ziel an Herrn Grau → Plan annehmen → die Genannten legen los → Otto meldet im Gespräch der Aufgabe, was er
 geändert hat → Frau Kern wird automatisch gefragt → Mensch: „Ansehen“ → „Freigeben“ → „Übernehmen“ → Ergebnis
 „bei uns ansehen“ (feste Adresse) oder selbst online stellen.
 
-## Was live ist (studio.schmaqq.com)
+## Entwicklungszweig vom 12.12.2026
+
+Die Zentrale zeigt Vorschläge, eigene Aufgaben, Blockaden und laufende Aufträge.
+Kontingent und Woche stehen in „Mein Konto“. Nachweise und Grenzen stehen in STATUS.json.
+Für die Abnahme gelten die Schritte in WORKLIST.md. Merge und Livegang stehen aus.
+
+## Zuletzt bestätigter Betrieb am 12.12.2026 (studio.schmaqq.com)
 
 - Oberfläche neu aus `docs/OBERFLAECHE.md` gebaut (`studio/ui/`), alte Oberfläche gelöscht. Ein Stylesheet.
 - Seit 22.11.2026: Start ist die **Zentrale** (Übersicht über alle Projekte, ChatGPT-Kontingent, 7 Tage, Team), im Projekt
@@ -34,9 +40,9 @@ vorhandene Konten dazunehmen, Rollen einzeln ändern, Menschen herausnehmen und 
 Unter Mein Konto → Team kann der Inhaber mehrere Projekte auswählen oder nur ins Studio einladen. Eine Person kann die
 Einladung selbst annehmen. Bereits bestehende Projektrollen bleiben erhalten.
 
-## Noch nie echt durchgelaufen (zuerst testen)
+## Noch gemeinsam nachzuweisen
 
-1. Ein echter Programmierlauf von Otto (braucht einmal „Mit ChatGPT verbinden“, wird in der Aufgabe gefragt).
+1. Ein echter Programmierlauf von Otto (Zugang vor dem Test im eigenen Konto prüfen).
 2. Ansehen → Freigeben → Übernehmen mit echtem Code.
 3. Automatisches Einrichten des Arbeitsplatzes auf dem echten Server, auch mit leerem Repository („So anfangen“).
 4. „Bei uns ansehen“ mit einem echten Projekt.

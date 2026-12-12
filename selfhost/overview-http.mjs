@@ -4,10 +4,12 @@
 // projects they belong to, the group chats and the chats people made readable for the team. Private chats
 // of others never show up, not even as "an agent is working" (that would tell who asked what).
 
-import {can} from './project-roles.mjs';
+import {taskJobState} from './collaboration.mjs';
+import {can,selfApproval} from './project-roles.mjs';
 import {hiddenPractice} from './practice.mjs';
-import {agentsFor} from './room-http.mjs';
-import {mayRead} from './chat-scope.mjs';
+import {agentsFor,proposalCard} from './room-http.mjs';
+import {unansweredRequests} from './agent-run-store.mjs';
+import {mayRead,privateScope} from './chat-scope.mjs';
 
 const DAY = 24 * 3600 * 1000;
 const fail = (status, message) => Object.assign(new Error(message), {status});
@@ -32,17 +34,54 @@ export function overviewFor(db, member, now = Date.now()) {
  // Agent answers exist only where agents are set up.
  const answers = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_runs'").get();
 
+ const rights=Object.fromEntries(projects.map(({id})=>[id,{
+  canReview:can(db,member,id,'review'), selfApprove:selfApproval(db,member.id,id)
+ }]));
+ // Reuse the chat's decision and visibility checks, including old messages beyond the first page.
+ const decisions=[],failures=[];
+ if(answers){
+  const proposals=db.prepare(`SELECT a.id,m.id AS message,m.channel FROM agent_proposals a
+   JOIN messages m ON m.id=a.message AND m.channel=a.project
+   JOIN workspace_meta x ON x.key='room:v1:message:'||m.id AND json_extract(x.value,'$.proposal')=a.id
+   WHERE a.owner=? AND a.status='pending' ORDER BY a.created`).all(member.id);
+  for(const p of proposals){
+   if(!ids.has(p.channel)||!mayRead(db,p.message,member.id))continue;
+   const card=proposalCard(db,p.id,{id:p.message,channel:p.channel},member);
+   if(card?.canDecide)decisions.push({project:p.channel,card});
+  }
+  // A retry updates the same row (unique per owner, agent and message).
+  const failed=db.prepare(`SELECT r.project,r.agent,r.source_message AS message,r.created,r.error_code AS errorCode,
+    json_extract(x.value,'$.topicTask') AS task,s.kind,s.peer FROM agent_runs r
+    JOIN messages m ON m.id=r.source_message AND m.channel=r.project
+    LEFT JOIN workspace_meta x ON x.key='room:v1:message:'||m.id
+    LEFT JOIN chat_private s ON s.message=m.id
+    WHERE r.owner=? AND r.status='failed' AND r.completed_message IS NULL ORDER BY r.created DESC`).all(member.id);
+  for(const {kind,peer,...r} of failed){
+   if(ids.has(r.project)&&mayRead(db,r.message,member.id))failures.push({...r,chat:kind==='agent'?'agent:'+peer:''});
+  }
+ }
+
  // The team: every active colleague in every project, with the facts a card needs.
  const agents = projects.flatMap(p => agentsFor(db, p.id).filter(a => a.active !== false).map(a => ({
   id: a.id, project: p.id, name: a.name, role: a.role, lead: !!a.lead, avatar: a.avatar, avatarPresetId: a.avatarPresetId ?? null,
   avatarPackId: a.avatarPackId, created: a.created, active: true, purpose: a.purpose ?? '', updated: a.updated ?? a.created
  })));
 
+ if(answers){
+  for(const {id:project} of projects){
+   for(const r of unansweredRequests(db,member.id,project,now)){
+    if(!agents.some(a=>a.project===project&&a.id===r.agent)||!mayRead(db,r.id,member.id))continue;
+    const chat=privateScope(db,r.id)?.kind==='agent'?'agent:'+r.agent:'';
+    failures.push({project,chat,agent:r.agent,message:r.id,task:r.task,created:r.created,errorCode:'not-started'});
+   }
+  }
+ }
+
  // Working right now: answers the person may see, and code runs.
  const lastStep = answers ? db.prepare('SELECT tool FROM agent_run_steps WHERE run=? ORDER BY seq DESC LIMIT 1') : null;
- const working = (answers ? db.prepare("SELECT id,owner,project,agent,status,created,claimed,source_message FROM agent_runs WHERE status IN ('queued','running','cancelling') ORDER BY created").all() : [])
+ const working = (answers ? db.prepare("SELECT r.id,r.owner,r.project,r.agent,r.status,r.created,r.claimed,r.source_message,json_extract(x.value,'$.topicTask') AS task FROM agent_runs r LEFT JOIN workspace_meta x ON x.key='room:v1:message:'||r.source_message WHERE r.status IN ('queued','running','cancelling') ORDER BY created").all() : [])
   .filter(r => ids.has(r.project) && (r.owner === member.id || mayRead(db, r.source_message, member.id)))
-  .map(r => ({kind: 'answer', project: r.project, agent: r.agent, status: r.status, started: r.claimed ?? r.created, step: lastStep?.get(r.id)?.tool ?? null, task: null}));
+  .map(r => ({kind: 'answer', project: r.project, agent: r.agent, status: r.status, started: r.claimed ?? r.created, step: lastStep?.get(r.id)?.tool ?? null, task: r.task}));
  const code = db.prepare("SELECT j.project,j.status,j.created,j.started,w.task FROM jobs j LEFT JOIN workspaces w ON w.job=json_extract(j.payload,'$.worktree') WHERE j.action='codex' AND j.status IN ('queued','running','cancelling') ORDER BY j.created").all()
   .filter(j => ids.has(j.project))
   .map(j => ({kind: 'code', project: j.project, agent: null, status: j.status === 'queued' ? 'queued' : 'running', started: j.started ?? j.created, step: 'code.change', task: j.task ?? null}));
@@ -52,6 +91,14 @@ export function overviewFor(db, member, now = Date.now()) {
  for (const row of db.prepare("SELECT json_extract(x.value,'$.topicTask') AS task,max(m.created) AS at FROM messages m JOIN workspace_meta x ON x.key='room:v1:message:'||m.id WHERE NOT EXISTS(SELECT 1 FROM chat_private s WHERE s.message=m.id) AND json_extract(x.value,'$.topicTask') IS NOT NULL GROUP BY 1").all())
   activity[row.task] = row.at;
  const tasks = db.prepare('SELECT id,project,created FROM tasks').all().filter(t => ids.has(t.project));
+ // Same latest-step rule as in the task. Never include logs, filenames or raw error details.
+ const jobFailures={};
+ for(const row of db.prepare(`SELECT DISTINCT t.id,t.project FROM tasks t JOIN workspaces w ON w.task=t.id
+    WHERE t.status!='done' AND w.archived=0`).all()){
+  if(!ids.has(row.project)||code.some(j=>j.task===row.id))continue;
+  const {lastFailure}=taskJobState(db,row.id);
+  if(lastFailure?.owner===member.id)jobFailures[row.id]=lastFailure.action==='codex'?'Die KI-Bearbeitung ist nicht fertig geworden.':'Der letzte Arbeitsschritt ist fehlgeschlagen.';
+ }
  const moved = Object.fromEntries(tasks.map(t => [t.id, activity[t.id] ?? t.created]));
 
  // The last seven days, per project.
@@ -78,7 +125,7 @@ export function overviewFor(db, member, now = Date.now()) {
   limits = limitsOf(json(j.result)?.limits, j.at);
   if (limits) break;
  }
- return {projects: projects.map(p => p.id), agents, working: [...working, ...code], moved, week, usage, limits, at: now};
+ return {rights, jobFailures, decisions, failures, projects: projects.map(p => p.id), agents, working: [...working, ...code], moved, week, usage, limits, at: now};
 }
 
 export function createOverviewRoute({db, user, now = Date.now}) {

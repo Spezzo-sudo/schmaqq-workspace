@@ -14,6 +14,12 @@ Welche Bildschirme und Knöpfe es gibt, steht verbindlich in [OBERFLAECHE.md](OB
 4. **Du gibst frei.** Ist eine Änderung fertig, tippst du „Ansehen“, schaust sie an und gibst frei oder gibst sie mit
    einem Satz zurück. Danach „Übernehmen“. Wenn ihr selbst online stellt, zum Schluss „Ist jetzt online“.
 
+## Zentrale
+
+Unter „Wartet auf dich“ öffnest du Vorschläge und deine Aufgaben. „Blockiert“ zeigt Hindernisse.
+Kontingent und Wochenübersicht findest du unter „Mein Konto“. Mit „Alle anzeigen“ erreichst du auch lange Listen.
+Wenn die Übersicht unvollständig ist, tippe auf „Nochmal“.
+
 ## Agenten holen
 
 - **@Name** im Chat: genau dieser Agent antwortet. Ohne @Name schweigen alle.
@@ -26,7 +32,7 @@ Welche Bildschirme und Knöpfe es gibt, steht verbindlich in [OBERFLAECHE.md](OB
 ## Das Team
 
 Jeder Agent hat einen Job: Entwicklung ändert Code, Recherche sucht im Internet, Prüfung prüft Änderungen. Herr Grau
-leitet und stellt ein. Höchstens sechs im Team, pro Job einer. Einstellen über „Team erweitern“ → „Agent einstellen“ (Job wählen, Name ist vorgeschlagen) oder Herrn Grau fragen.
+leitet und stellt ein. Höchstens fünf im Team, pro Job einer. Einstellen über „Team erweitern“ → „Agent einstellen“ (Job wählen, Name ist vorgeschlagen) oder Herrn Grau fragen.
 
 ## Agenten einstellen
 

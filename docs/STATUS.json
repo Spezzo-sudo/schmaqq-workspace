@@ -1,4 +1,10 @@
 {
+  "zentrale_20261212": {
+    "state": "Entwicklungszweig. Freigabe und Livegang stehen aus. Ältere Einträge dokumentieren frühere Stände.",
+    "summary": "Persönliche Aufgaben, Vorschläge, Blockaden und laufende Arbeit. Verbrauch und Woche unter Mein Konto. Fünf Agentenrollen.",
+    "verification": "selfhost/zentrale.test.mjs, selfhost/task-next-step.test.mjs, scripts/studio-ui-walkthrough.mjs. Leseabgleich mit Bestandsdaten zeigt den offenen Plan ausschließlich für das berechtigte Konto.",
+    "acceptance_remaining": "Gemeinsamer Klimafinder-Auftrag und 14 Tage Nutzung gemäß WORKLIST.md."
+  },
   "zentrale_and_conversations_20261122": {
     "summary": "Start ist die Zentrale (Wartet auf dich, Gerade am Arbeiten, Projekte, Zuletzt bewegt, ChatGPT-Kontingent und Verbrauch, 7 Tage, Team) ohne Projektspalte. Im Projekt links bzw. im Reiter „Gespräche“ alle Gespräche nur dieses Projekts. Private Chats lassen sich fürs Team sichtbar machen (mit Agent: die Person; zwischen Menschen: beide).",
     "overview_without_agent_service_20261124": "Die Zentrale lädt auch auf einer frischen Installation ohne Agenten-Dienst. Die Übersicht fragt Arbeitsschritte von Agenten nur ab, wenn die Tabellen für Agentenläufe eingerichtet sind.",

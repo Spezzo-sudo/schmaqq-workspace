@@ -81,7 +81,7 @@ function agentWorking(studio:Studio,t:TeamTask):string|null{
 /** Where a task belongs for me: Bei dir · Offen · Läuft · Erledigt (same rules as everywhere, see taskSummary). */
 function summaryOf(studio:Studio,t:TeamTask):TaskSummary{
  const room=studio.room,access=accessOf(studio.roles,studio.me.id);
- return taskSummary(t,studio.me.id,id=>room?.members.find(m=>m.id===id)?.name??'Jemand',{selfApprove:access.selfApprove,agent:agentWorking(studio,t),canReview:access.review});
+ return taskSummary(t,studio.me.id,id=>room?.members.find(m=>m.id===id)?.name??'Jemand',{selfApprove:access.selfApprove,agent:agentWorking(studio,t)??(studio.team.active?.some(j=>j.task===t.id&&j.action==='codex')?'Die Entwicklung':null),canReview:access.review});
 }
 const openCount=(studio:Studio)=>projectTasks(studio).filter(t=>summaryOf(studio,t).group==='mine').length;
 
