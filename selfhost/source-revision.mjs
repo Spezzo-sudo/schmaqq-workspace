@@ -31,7 +31,9 @@ export async function sourceRevision(directory,{signal,gitArgs=[],env}={}){
    if(missing){hash.update(JSON.stringify([name,'missing']));observed.push({full,missing:true});continue;}
    if(!entry.isFile()||entry.nlink>1)return unavailable('unsupported_input');
    if(entry.size>8388608||total+entry.size>67108864)return unavailable('limit');
-   hash.update(JSON.stringify([name,entry.mode,entry.size]));
+   // Like Git, only the executable bit counts (12.12.2026): the worker sets group rights on copies for the job user,
+   // which must not look like a changed source.
+   hash.update(JSON.stringify([name,(entry.mode&0o111)?'x':'-',entry.size]));
    const fd=openSync(full,constants.O_RDONLY|(constants.O_NOFOLLOW??0));let bytes=0;
    try{
     const before=fstatSync(fd);if(!before.isFile()||before.ino!==entry.ino||before.nlink>1||before.size!==entry.size)return unavailable('changed_during_observation');
