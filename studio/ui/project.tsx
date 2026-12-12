@@ -6,7 +6,7 @@ import {Decision} from './start';
 import {Chat} from './chat';
 import {activeAgents,jobOf,messagesOf,runActive,taskState,teamOrder} from './model';
 import {projectProgress,taskSummary,type TaskSummary} from './next-step';
-import {Bar,Brand,Dialog,ErrorLine,Field,Info,Plus} from './parts';
+import {Bar,Brand,Dialog,ErrorLine,Field,Info,Plus,ScrollHint} from './parts';
 import {ProfileDialog,TeamExpand} from './people';
 
 /** A project: its chat (or a private chat with one agent), the team on top, and its tasks. */
@@ -157,6 +157,7 @@ function ProjectOverview({studio}:{studio:Studio}){
      <Face agent={a} size={36}/><span className="ui-row-text"><b>{a.name}</b><small>{jobOf(a).title}</small></span></button>)}
    </details>
   </div>
+  {!studio.desktop&&<ScrollHint/>}
  </div>;
 }
 

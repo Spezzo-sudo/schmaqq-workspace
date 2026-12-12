@@ -2,7 +2,8 @@
   "mobile_20261212": {
     "state": "Entwicklungszweig. Gemeinsame Abnahme auf echten Geräten steht aus.",
     "summary": "Überblick, Aufgabenstand, Ergebnisse, Entscheidungen, Team und Rückblick. Maximal 100 sichtbare Meilensteine je Rückblick. Zeitpunkt je Konto im Browser.",
-    "checks": "scripts/studio-ui-walkthrough.mjs, selfhost/task-next-step.test.mjs, selfhost/zentrale.test.mjs"
+    "checks": "scripts/studio-ui-walkthrough.mjs, selfhost/task-next-step.test.mjs, selfhost/zentrale.test.mjs",
+    "scroll_hint": "Die mobile Zentrale und der Projektüberblick zeigen bei weiterem Inhalt den Pfeil Weiter nach unten. Der Browserrundgang prüft Sichtbarkeit, Antippen und Ausblenden am Ende bei 320 und 390 Pixeln."
   },
   "zentrale_20261212": {
     "state": "Entwicklungszweig. Freigabe und Livegang stehen aus. Ältere Einträge dokumentieren frühere Stände.",
