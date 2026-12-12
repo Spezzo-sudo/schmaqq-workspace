@@ -47,8 +47,25 @@ async function screen(name,url,width,act=async()=>{},options={}){
  await page.screenshot({path:path.join(out,name+'.png')});const text=await page.locator('body').innerText();await ctx.close();return text;
 }
 const expect=(text,what)=>{if(!text.includes(what))throw new Error('Nicht gefunden: '+what);};
+async function checkScrollHint(page,selector,name){
+ const screen=page.locator(selector),arrow=screen.getByRole('button',{name:'Weiter nach unten',exact:true});
+ await screen.evaluate(el=>{el.scrollTop=0;});
+ await arrow.waitFor({state:'visible'});
+ const box=await arrow.boundingBox();
+ const viewport=page.viewportSize();
+ if(!box||box.width<44||box.height<44||box.x+box.width>viewport.width||box.y+box.height>viewport.height)
+  throw new Error(name+' zeigt den Pfeil nicht vollständig im sichtbaren Bereich.');
+ await page.screenshot({path:path.join(out,name+'.png')});
+ await arrow.tap();
+ await page.waitForFunction(selector=>document.querySelector(selector).scrollTop>0,selector);
+ await screen.evaluate(el=>{el.scrollTo({top:el.scrollHeight,behavior:'instant'});});
+ await arrow.waitFor({state:'hidden'});
+}
 try{
- expect(await screen('01-start','/',390),'Keine aktiven Projekte');
+ expect(await screen('01-start','/',390,async page=>{
+  await page.getByText('Keine aktiven Projekte.',{exact:true}).waitFor();
+  if(await page.getByRole('button',{name:'Weiter nach unten',exact:true}).isVisible())throw new Error('Pfeil trotz kurzer Zentrale.');
+ }),'Keine aktiven Projekte');
  expect(await screen('01b-project-create','/',390,async page=>{
   await page.getByRole('button',{name:'Projekt anlegen',exact:true}).click();
   if(await page.getByRole('checkbox',{name:'Lena Weber'}).isChecked())throw new Error('Studio-Konto war vorausgewählt.');
@@ -313,6 +330,20 @@ try{
   await page.getByText('Dieses Projekt ist archiviert.',{exact:true}).waitFor();
   await page.screenshot({path:path.join(out,'archivhinweis-390.png')});
  }),'Archiv öffnen');
+ for(const width of [320,390]){
+  const phone={hasTouch:true,isMobile:true,reducedMotion:'reduce',viewport:{width,height:620}};
+  await screen('pfeil-projekt-ende-'+width,'/?p='+project+'&tab=overview',width,
+   page=>checkScrollHint(page,'.ui-overview','pfeil-projekt-'+width),phone);
+  await screen('pfeil-zentrale-ende-'+width,'/',width,async page=>{
+   await page.route('**/api/team',route=>route.fulfill({json:{tasks:Array.from({length:8},(_,i)=>({
+    id:'scroll-'+i,title:'Arbeit '+(i+1),project,assignee:me,status:'todo',
+    contract:{kind:'general',cancelled:false,blocked:''},completion:{ready:false,result:null}
+   }))}}));
+   await page.reload();
+   await page.getByRole('button',{name:'Alle 8 anzeigen'}).waitFor();
+   await checkScrollHint(page,'.ui-start','pfeil-zentrale-'+width);
+  },phone);
+ }
  // Stress the list without creating persistent tasks or changing project membership.
  await screen('zentrale-20','/',390,async page=>{
   await page.route('**/api/team',route=>route.fulfill({json:{tasks:Array.from({length:20},(_,i)=>({

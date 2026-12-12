@@ -48,7 +48,9 @@ export function ScrollHint(){
   const update=()=>{
    const editing=document.activeElement?.matches('input,textarea,[contenteditable=true]');
    const keyboard=viewport&&window.innerHeight-viewport.height>120;
-   setShow(!editing&&!keyboard&&screen.scrollHeight-screen.clientHeight-screen.scrollTop>28);
+   const bottomPadding=parseFloat(getComputedStyle(screen).paddingBottom);
+   const remaining=screen.scrollHeight-screen.clientHeight-screen.scrollTop-bottomPadding;
+   setShow(!editing&&!keyboard&&remaining>28);
   };
   let frame=0;
   const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update);};

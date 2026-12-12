@@ -3,7 +3,7 @@ import type {Studio} from './app';
 import {api,clock,newId,plural,signOut,when,type Agent,type PlanWindow,type Project} from './api';
 import {Face,photoOf} from './avatar';
 import {duration,failures,stepLabel,taskState,teamOrder} from './model';
-import {Brand,Checklist,Dialog,Field,Plus} from './parts';
+import {Brand,Checklist,Dialog,Field,Plus,ScrollHint} from './parts';
 
 import {inboxTasks} from './next-step';
 import {ProposalCard} from './chat';
@@ -156,6 +156,7 @@ export function StartScreen({studio}:{studio:Studio}){
     </div>
    </div>
   </div>
+  {!studio.desktop&&<ScrollHint/>}
   <Decision studio={studio} selected={selected} select={select}/>
   {creating&&<NewProject studio={studio} onClose={()=>setCreating(false)}/>}
  </section>;

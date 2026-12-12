@@ -80,8 +80,8 @@ a.ui-btn{text-decoration:none;color:var(--ink)}
 .ui-icon-face{border-radius:50%}
 
 /* Start */
-.ui-start{padding-bottom:90px;overflow:auto;flex:1}
-.ui-start.compact{padding-bottom:20px}
+.ui-start{--scroll-bottom-space:90px;padding-bottom:var(--scroll-bottom-space);overflow:auto;flex:1}
+.ui-start.compact{--scroll-bottom-space:20px}
 .ui-block{padding:6px 12px 12px}
 .ui-block>.ui-label{padding:12px 6px 8px}
 .ui-hello{border:1.5px dashed var(--line);border-radius:var(--r);padding:16px;margin:4px}
@@ -295,6 +295,12 @@ a.ui-btn{text-decoration:none;color:var(--ink)}
 .ui-photo-picker input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 .ui-scroll-hint{position:sticky;bottom:56px;align-self:flex-end;height:0;margin-right:12px;z-index:6;flex:none}
 .ui-scroll-hint button{background:var(--card);border:1px solid var(--line);box-shadow:0 2px 8px #11122520;color:var(--ink);font-size:22px;animation:ui-scroll-cue .65s ease-in-out 2}
+.ui-start>.ui-scroll-hint,.ui-overview>.ui-scroll-hint{
+ bottom:calc(58px + env(safe-area-inset-bottom) - var(--scroll-bottom-space));width:44px;margin-inline:auto 12px;pointer-events:none
+}
+.ui-start>.ui-scroll-hint button,.ui-overview>.ui-scroll-hint button{
+ position:absolute;inset:0 auto auto 0;width:44px;height:44px;min-height:44px;pointer-events:auto
+}
 @keyframes ui-scroll-cue{50%{transform:translateY(3px)}}
 @media(prefers-reduced-motion:reduce){.ui-brand.is-playing g,.ui-scroll-hint button{animation:none}}
 /* Hover only where a pointer really hovers: on a touch screen it would stay lit after a tap. */
@@ -373,7 +379,7 @@ a.ui-btn{text-decoration:none;color:var(--ink)}
  .ui-project>.ui-tabs button{flex:1 1 auto;padding:12px 2px;font-size:clamp(13px,3.8vw,15px)}
  .ui-app:not(.wide) .ui-project>.ui-tabs button:has(.ui-count){padding-top:16px;padding-bottom:5px}
 }
-.ui-overview{overflow-y:auto;min-height:0;flex:1;padding:12px 0 calc(32px + env(safe-area-inset-bottom));overflow-wrap:anywhere}
+.ui-overview{--scroll-bottom-space:calc(32px + env(safe-area-inset-bottom));overflow-y:auto;min-height:0;flex:1;padding:12px 0 var(--scroll-bottom-space);overflow-wrap:anywhere}
 .ui-overview>.ui-block>.ui-muted{padding:0 6px}
 .ui-overview>.ui-block>.ui-btn{margin:4px 0 10px}
 .ui-overview button,.ui-fold button,.ui-fold summary,.ui-inbox button{min-height:46px}
