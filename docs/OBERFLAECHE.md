@@ -22,7 +22,7 @@ Die alte Oberfläche wurde nicht umgebaut, sondern gelöscht; der Test `studio-s
 - Wo es eine Zurück-Taste gibt, stehen auf dem Handy Zurück und SCHMAQQ Studio in der oberen Leiste. Unter einer feinen Linie stehen Titel, Zusatz und der passende Knopf oder das Bild. Lange Titel und Namen brechen in Listen, Fenstern und Köpfen um. Auf dem Desktop bleibt die Wortmarke links bei den Projekten.
 - Wenn ein Profilbild nicht lädt, zeigt Studio ein kleineres oder größeres vorhandenes Bild oder die Anfangsbuchstaben.
 - Beim Antippen von Knöpfen, Links und Feldern gibt es keinen blauen Browser-Kasten. Wer mit der Tastatur durch die Oberfläche geht, sieht am ausgewählten Element einen dunklen Rahmen.
-- Auf dem Handy zeigt „Weiter nach unten“ in der Zentrale und im Projektüberblick auf weiteren Inhalt. Der kleine Pfeil sitzt unten rechts und scrollt beim Antippen weiter. In Projektinfo, Mein Konto und Anleitung gibt es den Hinweis ebenfalls. Beim Schreiben und am Seitenende ist der Pfeil weg.
+- Kommt weiter unten noch Inhalt, liegt an der unteren Bildschirmkante ein schmaler dunkler Balken „Weiter: <nächster Abschnitt>“ (z. B. „Weiter: Projekte“) mit Pfeil; ohne erkennbaren Abschnitt „Weiter nach unten“. Antippen scrollt zu diesem Abschnitt. Er verdeckt keine Zeile: darüber blendet der abgeschnittene Inhalt weich aus, am Seitenende und beim Schreiben ist er weg. Beim Erscheinen gleitet er herein und glänzt einmal kurz (nicht bei „Bewegung reduzieren“). Auf dem Handy in Zentrale und Projektüberblick, überall in Projektinfo, Mein Konto und Anleitung.
 
 ## Bildschirme
 

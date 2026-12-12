@@ -2,6 +2,9 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 12.12.2026 (Scroll-Hinweis als Balken)
+- Marco: Der runde Pfeil gefiel nicht und lag auf Zeilen. Jetzt ein länglicher Balken an der unteren Kante, der sagt, welcher Abschnitt als Nächstes kommt, und dorthin scrollt; mit kurzer Einblend-Animation. Baut auf Codex' Stand (Pfeil in Zentrale und Projektüberblick) auf.
+
 ## 12.12.2026 – Mobile Projektübersicht
 
 - Der Einstieg über eine Projektkarte öffnet den Überblick. Ein neues Projekt beginnt im Chat. Direkte Links auf Aufgaben und Gespräche bleiben erhalten.

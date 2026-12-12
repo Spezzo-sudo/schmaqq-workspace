@@ -48,7 +48,7 @@ async function screen(name,url,width,act=async()=>{},options={}){
 }
 const expect=(text,what)=>{if(!text.includes(what))throw new Error('Nicht gefunden: '+what);};
 async function checkScrollHint(page,selector,name){
- const screen=page.locator(selector),arrow=screen.getByRole('button',{name:'Weiter nach unten',exact:true});
+ const screen=page.locator(selector),arrow=screen.getByRole('button',{name:/^Weiter nach unten/});
  await screen.evaluate(el=>{el.scrollTop=0;});
  await arrow.waitFor({state:'visible'});
  const box=await arrow.boundingBox();
@@ -64,7 +64,7 @@ async function checkScrollHint(page,selector,name){
 try{
  expect(await screen('01-start','/',390,async page=>{
   await page.getByText('Keine aktiven Projekte.',{exact:true}).waitFor();
-  if(await page.getByRole('button',{name:'Weiter nach unten',exact:true}).isVisible())throw new Error('Pfeil trotz kurzer Zentrale.');
+  if(await page.getByRole('button',{name:/^Weiter nach unten/}).isVisible())throw new Error('Pfeil trotz kurzer Zentrale.');
  }),'Keine aktiven Projekte');
  expect(await screen('01b-project-create','/',390,async page=>{
   await page.getByRole('button',{name:'Projekt anlegen',exact:true}).click();
@@ -183,7 +183,7 @@ try{
  expect(await screen('06-tasks','/?p='+project+'&tab=tasks',390),'Startseite mit Öffnungszeiten');
  expect(await screen('07-info','/?p='+project+'&info=1',390),'GitHub einrichten');
  expect(await screen('07b-new-code','/?p='+project+'&info=1',390,async p=>{
-  const input=p.getByLabel('Link zu deinem Projekt auf GitHub'),arrow=p.getByRole('button',{name:'Weiter nach unten',exact:true});
+  const input=p.getByLabel('Link zu deinem Projekt auf GitHub'),arrow=p.getByRole('button',{name:/^Weiter nach unten/});
   await p.locator('.ui-screen.info').evaluate(el=>{el.scrollTop=0;});
   await arrow.waitFor({state:'visible'});await input.focus();await arrow.waitFor({state:'hidden'});
   await input.scrollIntoViewIfNeeded();}),'Auf GitHub anlegen');
@@ -293,7 +293,7 @@ try{
  expect(await screen('11-start-with-projects','/',390),'Café Sonne');
  expect(await screen('10-desktop','/?p='+project+'&tab=tasks',1440),'Café Sonne');
  expect(await screen('14-scroll','/?page=guide',390,async p=>{
-  const arrow=p.getByRole('button',{name:'Weiter nach unten',exact:true});
+  const arrow=p.getByRole('button',{name:/^Weiter nach unten/});
   await arrow.waitFor({state:'visible'});
   await arrow.click();
   await p.waitForFunction(()=>document.querySelector('.ui-screen.page').scrollTop>0);
