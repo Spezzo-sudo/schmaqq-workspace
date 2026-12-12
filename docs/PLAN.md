@@ -1,6 +1,6 @@
 # SCHMAQQ Studio – Plan
 
-Stand 07.11.2026. Grundlage: Zielbild „Studio Zielbild Einfach“ vom 30.10.2026
+Ursprünglicher Etappenplan vom 07.11.2026. Die damaligen Häkchen sind historisch. Für den Fortschritt ab 12.12.2026 gilt die [Arbeitsliste](WORKLIST.md). Grundlage: Zielbild „Studio Zielbild Einfach“ vom 30.10.2026
 (siehe [WORKLIST.md](WORKLIST.md)) und die Owner-Entscheide vom 07.11.2026.
 Tagesarbeit und Abhaken: [WORKLIST.md](WORKLIST.md). Belegter Iststand: [STATUS.json](STATUS.json).
 

@@ -156,3 +156,24 @@ test('task list: a result waiting for approval is "Bei dir" only for someone who
  assert.equal(taskSummary(t,'b',()=>'Anna').group,'mine');
  assert.deepEqual(taskSummary(t,'b',()=>'Anna',{canReview:false}),{text:'Wartet auf die Freigabe',mine:false,group:'others'});
 });
+
+test('the inbox keeps every assigned task and respects approval rights and blocks',async()=>{
+ const {inboxTasks}=await import('../studio/ui/next-step.ts');
+ const tasks=Array.from({length:20},(_,i)=>({id:String(i),project:'p',assignee:'me',status:'todo',contract:{kind:'general',requiresReview:true},completion:{ready:false,result:null}}));
+ const inbox=(canReview=false)=>inboxTasks(tasks,'me',{p:{canReview,selfApprove:false}});
+ assert.equal(inbox().waiting.length,20);
+ tasks[0].contract.blocked='Zugang fehlt';
+ tasks[1].assignee='other';
+ tasks[1].completion.result={owner:'other',state:'pending'};
+ assert.equal(inbox().waiting.length,18);
+ assert.equal(inbox(true).waiting.length,19);
+ assert.equal(inbox().blocked.length,1);
+});
+
+test('mobile progress counts tasks once and keeps outstanding online confirmations open',async()=>{
+ const {projectProgress}=await import('../studio/ui/next-step.ts');
+ const tasks=['done','todo','doing','todo','done','done'].map((status,i)=>({status,id:String(i),contract:{blocked:i===2?'Foto':'',cancelled:i===5},awaitingLive:i===4}));
+ const s=projectProgress(tasks,{},new Set(['2','3']));
+ assert.deepEqual([s.total,s.done.length,s.blocked.length,s.open.length,s.working.length],[5,1,1,2,1]);
+ assert.equal(s.open[1].id,'4');
+});

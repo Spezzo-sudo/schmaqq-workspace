@@ -1,3 +1,4 @@
+import {PlanBlock,WeekBlock} from './start';
 import {useCallback,useEffect,useState} from 'react';
 import type {Studio} from './app';
 import {api,q,signOut,type AccountArea,type CatalogModel} from './api';
@@ -20,6 +21,7 @@ export function AccountScreen({studio}:{studio:Studio}){
    <div className="ui-info-head"><Face name={me.name} photo={photo} size={64}/><h2>{me.name}</h2><p className="ui-muted">{me.email}</p></div>
    <nav className="ui-account-nav" aria-label="Mein Konto">{Object.entries(accountLabels).filter(([key])=>key!=='verwaltung'||owner).map(([key,label])=>
     <button className="ui-row" key={key} onClick={()=>go({page:'account',account:key as AccountArea})}><b>{label}</b><span aria-hidden="true">›</span></button>)}</nav>
+   <PlanBlock studio={studio}/><WeekBlock studio={studio}/>
   </>}
   {area==='profil'&&<Profile studio={studio} photo={photo}/>}
   {area==='sicherheit'&&<><Password/><Section title="Anmeldung"><p>{me.email}</p><button className="ui-btn" onClick={()=>void signOut()}>Abmelden</button></Section></>}
@@ -254,6 +256,7 @@ export function GuideScreen({studio}:{studio:Studio}){
  return <section className="ui-screen page">
   <Bar onBack={back(studio)} title="So funktioniert Studio"/>
   <ol className="ui-guide">{steps.map(([t,d],i)=><li key={t}><span className="ui-step">{i+1}</span><div><b>{t}</b><p>{d}</p></div></li>)}</ol>
+  <Section title="Zentrale"><p>Unter „Wartet auf dich“ öffnest du Vorschläge und deine Aufgaben. „Blockiert“ zeigt Hindernisse. Kontingent und Wochenübersicht findest du unter „Mein Konto“.</p></Section>
   <Section title="Agenten holen">
    <p><b>@Name</b> im Chat: genau dieser Agent antwortet. Ohne @Name schweigen alle.</p>
    <p><b>Markieren</b>: lange auf eine Nachricht drücken (oder den Stift neben dem Eingabefeld), weitere antippen, einen Agenten wählen und sagen, was er damit tun soll. Er liest nur diese.</p>
@@ -262,7 +265,7 @@ export function GuideScreen({studio}:{studio:Studio}){
    <p><b>Fürs Team sichtbar</b>: oben im Einzelchat kannst du ihn fürs Team sichtbar machen. Dann können alle im Projekt mitlesen, schreiben können nur ihr. Ein Chat zwischen zwei Menschen wird erst sichtbar, wenn beide zustimmen. „Wieder privat“ macht ihn wieder privat.</p>
   </Section>
   <Section title="Das Team">
-   <p>Jeder Agent hat einen Job: Entwicklung ändert Code, Recherche sucht im Internet, Prüfung prüft Änderungen. Herr Grau leitet und stellt ein. Höchstens sechs im Team, pro Job einer.</p>
+   <p>Jeder Agent hat einen Job: Entwicklung ändert Code, Recherche sucht im Internet, Prüfung prüft Änderungen. Herr Grau leitet und stellt ein. Höchstens fünf im Team, pro Job einer.</p>
    <p>Über „Team erweitern“ im Projekt stellst du einen Agenten ein (Job wählen, Name ist vorgeschlagen) oder lädst Personen ein, wenn du das Projekt leitest. Du kannst auch Herrn Grau fragen, wen ihr braucht.</p>
    <p>{projectVisibility}</p>
   </Section>

@@ -45,7 +45,7 @@ export function introOf(agent:Agent):string{
 export const runActive=(run:Pick<Run,'status'>)=>run.status==='queued'||run.status==='running'||run.status==='cancelling';
 const steps:Record<string,string>={'project.read_context':'liest den Projektstand','task.propose':'schreibt einen Vorschlag','plan.propose':'macht einen Plan',
  'agent.ask':'gibt Arbeit weiter','code.change':'ändert den Code','web.read':'liest eine Webseite','change.read':'prüft die Änderung','team.hire':'schlägt jemanden vor'};
-const failures:Record<string,string>={timeout:'Das hat zu lange gedauert.','provider-unavailable':'Der KI-Zugang war nicht erreichbar.',
+export const failures:Record<string,string>={timeout:'Das hat zu lange gedauert.','provider-unavailable':'Der KI-Zugang war nicht erreichbar.',
  'model-unavailable':'Der KI-Zugang hat die Anfrage abgelehnt.','quota-exceeded':'Das Kontingent des KI-Zugangs ist aufgebraucht.','protocol-error':'Die Antwort kam unvollständig an.','not-started':'Der Auftrag ist nicht angekommen.'};
 /** An address as people read it: host and path, without https:// and cut to fit one line. */
 export function shortUrl(url:string){const plain=url.replace(/^https:\/\//,'');return plain.length>80?plain.slice(0,79)+'…':plain;}
@@ -72,8 +72,13 @@ export function runLine(run:Run,name:string,now:number,online=true,connected=tru
 }
 
 // ---- Tasks -----------------------------------------------------------------------------------------
-export function taskState(t:Pick<TeamTask,'status'|'completion'|'contract'>):{label:string;tone:'open'|'work'|'approve'|'done'}{
+export function taskState(t:Pick<TeamTask,'status'|'completion'|'contract'|'awaitingLive'>):{label:string;tone:'open'|'work'|'approve'|'done'}{
+ if(t.contract?.cancelled)return {label:'Abgebrochen',tone:'open'};
+ if(t.awaitingLive)return {label:'Online-Bestätigung fehlt',tone:'work'};
+ if(t.contract?.blocked)return {label:'Blockiert',tone:'open'};
  if(t.status==='done')return {label:'Erledigt',tone:'done'};
+ if(t.completion?.result?.state==='changes_requested')return {label:'Änderungen gewünscht',tone:'work'};
+ if(t.completion?.result?.state==='approved'&&!t.completion.result.integrated)return {label:'Freigegeben',tone:'done'};
  if(t.status==='review'||t.completion?.result&&!t.completion.result.integrated&&t.contract?.kind==='code')return {label:'Zum Freigeben',tone:'approve'};
  if(t.status==='doing')return {label:'In Arbeit',tone:'work'};
  return {label:'Offen',tone:'open'};

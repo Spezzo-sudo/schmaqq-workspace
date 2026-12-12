@@ -1,6 +1,6 @@
 # Oberfläche: die vollständige Liste (verbindlich)
 
-Stand 22.11.2026 (Start als Zentrale, Gesprächsliste im Projekt, „fürs Team sichtbar“), mit dem Owner abgestimmt. Ergänzt [CONCEPT_MESSENGER.md](CONCEPT_MESSENGER.md).
+Stand 12.12.2026 im Entwicklungszweig. Ergänzt [CONCEPT_MESSENGER.md](CONCEPT_MESSENGER.md).
 **Jeder Bildschirm, jeder Knopf und jeder Begriff der App steht hier. Was hier nicht steht, gibt es in der App nicht.**
 Neue Wünsche kommen erst hierher (mit Datum im [Entscheidungsprotokoll](DECISIONS.md)), dann in den Code.
 Die alte Oberfläche wurde nicht umgebaut, sondern gelöscht; der Test `studio-surface.test.mjs` hält das fest.
@@ -30,18 +30,14 @@ Die alte Oberfläche wurde nicht umgebaut, sondern gelöscht; der Test `studio-s
 Anmeldung mit E-Mail-Adresse, Einladung annehmen, Passwort vergessen per E-Mail. Nach dem Anlegen des Kontos öffnet Studio das eingeladene Projekt direkt, wenn genau eines freigeschaltet wurde. Bei mehreren Projekten oder einer Einladung ohne Projekt öffnet sich Start.
 
 ### Start (Zentrale)
-Die Übersicht über ganz Studio, nicht über ein Projekt. Keine Projektspalte daneben, auch nicht auf dem Desktop (Owner, 22.11.2026).
-Desktop: zwei Spalten (links Arbeit und Projekte, rechts ChatGPT, Woche, Team). Handy: dieselben Blöcke untereinander, in dieser Reihenfolge.
-- Oben links: dein Profilbild oder deine Anfangsbuchstaben mit einem kleinen Pfeil. Tippen öffnet das Menü. Bei einem einzelnen Namen steht dort nur sein erster Buchstabe. Oben rechts: SCHMAQQ Studio.
-- Oben eine Begrüßung mit einem Satz, was gerade ansteht (wartet auf dich, laufende Aufträge).
-- **Wartet auf dich**: Karten, bei denen du dran bist (Freigeben, Vorschlag annehmen). Nur wenn es welche gibt.
-- **Gerade am Arbeiten**: wer in welchem Projekt woran arbeitet („Otto ändert den Code · India Dieburg · Startseite · seit 2 min“). Tippen öffnet das Projekt bzw. die Aufgabe. Nur wenn es welche gibt. Fremde private Chats erscheinen hier nicht, außer sie sind fürs Team sichtbar.
-- **Projekte**: eine Karte pro Projekt (Name, letzte Nachricht, offene Aufgaben, zum Freigeben, Zähler ungelesen, die Bilder des Teams, grüner Punkt = arbeitet). Tippen öffnet den Projektchat. Danach die Karte „Projekt anlegen“.
-- **Zuletzt bewegt**: die sechs Aufgaben aus allen Projekten, in deren Gespräch zuletzt etwas passiert ist, mit Status und Projekt.
-- **Dein ChatGPT**: wie viel von deinem ChatGPT-Kontingent verbraucht ist, als Balken für „Die nächsten Stunden“ und „Diese Woche“, mit „Wieder voll um …“. Die Zahlen meldet ChatGPT am Ende jedes Programmierauftrags für dich; dazu „Stand <Zeit>, nach dem letzten Programmierauftrag für dich.“ Ist ein Fenster inzwischen abgelaufen: „wieder frei“. Ohne Meldung: „Noch keine Angabe …“. Ist das Kontingent aufgebraucht, ein Hinweis. Darunter der eigene Verbrauch der letzten 7 Tage (Aufträge, neu gelesen, aus dem Zwischenspeicher, geschrieben) und „KI-Zugänge ›“.
-- **Die letzten 7 Tage**: vier Zahlen (Antworten der Agenten, Programmieraufträge, Nachrichten von euch, offene Aufgaben), darunter eine Tabelle pro Projekt. Gezählt wird nur, was du auch lesen darfst.
-- **Dein Team**: jeder Agent einmal (Bild, Name, Job, in welchen Projekten, „arbeitet gerade“). Tippen öffnet den Direktchat im ersten Projekt.
-- Darunter ein Tipp „So geht es weiter“ mit Link zur Anleitung.
+Stand 12.12.2026. Über das Profil links oben öffnet sich das Menü. Rechts steht SCHMAQQ Studio.
+- **Wartet auf dich** enthält entscheidbare Vorschläge und eigene nächste Schritte nach denselben Regeln wie „Bei dir“. Vorschläge öffnen die Entscheidungskarte, Aufgaben die Detailansicht. Lange Listen lassen sich vollständig aufklappen.
+- **Blockiert** zeigt Hindernisse mit Grund und eigene fehlgeschlagene Agentenantworten mit Weg ins Gespräch.
+- **Läuft gerade** zeigt sichtbare Aufträge und ihre Dauer. Bei fehlenden Daten erscheint ein Hinweis mit „Nochmal“.
+- **Aufgaben im Team** bündelt die offenen Aufgaben anderer Personen in sichtbaren Projekten.
+- **Änderungen** zeigt belegte Meilensteine seit dem letzten Besuch der Zentrale in diesem Browser, beim ersten Besuch die letzten Einträge.
+- **Projekte** zeigt Name, letzte Nachricht, offene Aufgaben, ungelesene Nachrichten und Team je Projekt. Am Desktop stehen Projekte neben der Arbeit, wenn Arbeit ansteht.
+- Unter **Mein Konto** stehen Kontingent, Verbrauch und die letzten sieben Tage. Teamkontakte bleiben beim jeweiligen Projekt.
 - Private Nachrichten mit Menschen gehören zum Projekt (Projektinfo → Person antippen); ihre Zähler stehen in der Projektzeile.
 - Leer: „Keine aktiven Projekte.“ Knöpfe „Projekt anlegen“ und „Archiv öffnen“, wenn keine aktiven Projekte da sind.
 - **Projekt anlegen**: Name, Ziel, optional „Wer ist dabei?“ mit den Studio-Konten. Ohne Auswahl ist nur die Person dabei, die das Projekt anlegt. Herr Grau ist automatisch dabei.
@@ -52,9 +48,12 @@ Mein Konto · Projekt anlegen · Jemanden einladen (Inhaber) · Projekte und Arc
 Darunter der Zustand des KI-Zugangs (bereit / nicht erreichbar).
 
 ### Projekt
+
+**Überblick** öffnet sich beim Antippen einer Projektkarte. Die Reiter Überblick, Chat, Gespräche (am Handy) und Aufgaben bleiben direkt erreichbar. Die Übersicht enthält Ziel, Stand der Aufgaben, nächste Schritte, Ergebnisse, Veröffentlichungsstand, Entscheidungen und Team. Die Projektinfo bleibt für Einstellungen zuständig. Neue Projekte starten im Chat.
+
 - **Kopf**: Vollständiger Projektname (Tippen öffnet Projektinfo) und Info-Knopf. Die Zahl der Menschen und Agenten steht bei aufgeklapptem Team unter dem Namen.
-- **Team-Leiste**: Auf dem Handy sind anfangs nur die runden Bilder zu sehen, zuerst die Agenten, dann die Menschen. Der Knopf „Team“ klappt Namen, Jobs und „Team erweitern“ auf und wieder zu. Weitere Bilder sind seitlich erreichbar. Auf dem Desktop sind die Namen durchgehend zu sehen. Tippen auf ein Bild öffnet den Direktchat, grüner Punkt = arbeitet gerade, Zähler = ungelesen.
-- **Reiter**: Chat · Gespräche · Aufgaben auf dem Handy; auf dem Desktop Chat · Aufgaben (die Gespräche stehen links).
+- **Team-Leiste im Chat**: Auf dem Handy sind anfangs nur die runden Bilder zu sehen, zuerst die Agenten, dann die Menschen. Der Knopf „Team“ klappt Namen, Jobs und „Team erweitern“ auf und wieder zu. Weitere Bilder sind seitlich erreichbar. Auf dem Desktop sind die Namen durchgehend zu sehen. Tippen auf ein Bild öffnet den Direktchat, grüner Punkt = arbeitet gerade, Zähler = ungelesen.
+- **Reiter**: Überblick · Chat · Gespräche · Aufgaben auf dem Handy. Auf dem Desktop Überblick · Chat · Aufgaben (die Gespräche stehen links).
 - **Gespräche**: alle Gespräche dieses Projekts, und nur dieses Projekts, in einer Liste: Projektchat; **Mit Agenten** (dein Direktchat mit jedem Agenten, letzte Nachricht, „arbeitet gerade“); **Mit Menschen** (dein Privatchat mit jeder Person); **Fürs Team sichtbar** (Chats anderer, die sie fürs Team sichtbar gemacht haben, z. B. „Markus mit Otto“, nur lesen); **Aufgaben** (offene Aufgaben mit Gespräch, neueste zuerst, „Alle Aufgaben ›“); „+ Team erweitern“. Zähler = ungelesen. Auf dem Desktop ist das die linke Spalte, oben „‹ Zentrale“ und SCHMAQQ Studio; andere Projekte stehen dort nicht.
 - **Chat**: Nachrichten, Karten, Markierungen. Eingabe „Nachricht … (@Name holt einen Agenten)“.
   Ein Chat mit Nachrichten öffnet bei der neuesten Nachricht. Ein leerer Chat öffnet am Anfang der Begrüßung.
@@ -68,7 +67,7 @@ Darunter der Zustand des KI-Zugangs (bereit / nicht erreichbar).
 - **Auftragszeile** unter einer Nachricht an einen Agenten: „Otto fängt gleich an“ · „Otto wartet (Platz 3)“ · „Otto liest den Projektstand · 12 s“ (Stopp) · „Herr Grau meldet sich zurück“ (seine Rückmeldung, wenn übergebene Arbeit fertig ist) · „Otto hat nicht geantwortet. <Grund>“ (Nochmal). Ist dein ChatGPT für Gespräche nicht verbunden: „Otto wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).“ mit „Zu „KI-Zugänge““; ist es verbunden, aber gerade nicht erreichbar: „Otto wartet, der KI-Zugang ist gerade nicht erreichbar“. Kam der Auftrag nie beim Agenten an (Verbindung weg, Seite zu früh geschlossen): „Otto hat nicht geantwortet. Der Auftrag ist nicht angekommen.“ mit „Nochmal“; das schickt dieselbe Nachricht erneut, keine zweite. Direkt nach dem Senden steht in diesem Fall über der Eingabe „Nachricht gesendet, aber Otto hat den Auftrag nicht bekommen: <Grund>“.
 - **Antworten**: Unter jeder Nachricht eines Agenten im Projektchat und in der Aufgabe steht „Antworten“. Über der Eingabe steht dann „Antwort an <Name>“ (mit Schließen); der Agent antwortet, ohne dass @ nötig ist. Zeilen von Aufgaben im Projektchat haben das nicht, dort öffnet man die Aufgabe.
 - **Lange drücken** auf eine Nachricht: Markieren → „Agent fragen“; Kopieren.
-- **Aufgaben**: alle Karten als Liste in vier Gruppen: Bei dir (du bist dran: freigeben, übernehmen, deine Aufgabe) · Offen (niemand hat sie, kein Agent arbeitet daran) · Läuft (jemand anderes hat sie oder ein Agent arbeitet daran) · Erledigt. Ein Agent steht nur an einer Aufgabe, solange er daran arbeitet. Knopf „+ Aufgabe“ (Titel, Fertig wenn, Art: Code oder Sonstiges).
+- **Aufgaben**: alle Karten als Liste in fünf Gruppen: Blockiert · Bei dir (du bist dran: freigeben, übernehmen, deine Aufgabe) · Offen (niemand hat sie, kein Agent arbeitet daran) · Im Team (jemand anderes hat sie oder ein Agent arbeitet daran) · Erledigt. Ein Agent steht nur an einer Aufgabe, solange er daran arbeitet. Knopf „+ Aufgabe“ (Titel, Fertig wenn, Art: Code oder Sonstiges).
 
 ### Direktchat mit einem Agenten oder Menschen
 Kopf: Bild, Name, Job, „privat“ bzw. „fürs Team sichtbar“. Leer: der Agent stellt sich in einem Satz mit seinem Job vor.

@@ -2,9 +2,10 @@ import {useEffect,useId,useState} from 'react';
 import type {Studio} from './app';
 import {accessOf,api,newId,plural,q,when,type Message,type TeamChat,type TeamTask} from './api';
 import {Face,photoOf} from './avatar';
+import {Decision} from './start';
 import {Chat} from './chat';
 import {activeAgents,jobOf,messagesOf,runActive,taskState,teamOrder} from './model';
-import {taskSummary,type TaskSummary} from './next-step';
+import {projectProgress,taskSummary,type TaskSummary} from './next-step';
 import {Bar,Brand,Dialog,ErrorLine,Field,Info,Plus} from './parts';
 import {ProfileDialog,TeamExpand} from './people';
 
@@ -26,24 +27,24 @@ export function ProjectScreen({studio}:{studio:Studio}){
  const teamExpanded=desktop||expandedProject===room.project.id;
  const photoSize=teamExpanded?48:30;
  if(chatAgent)return <section className="ui-screen">
-  <Bar onBack={()=>go({chat:''})} title={chatAgent.name} sub={jobOf(chatAgent).title+(room.sharing?.['agent:'+chatAgent.id]?.shared?' · fürs Team sichtbar':' · privat')} onTitle={()=>setProfile(chatAgent.id)}
+  <Bar onBack={()=>history.state?.studioBack?history.back():go({chat:''},true)} title={chatAgent.name} sub={jobOf(chatAgent).title+(room.sharing?.['agent:'+chatAgent.id]?.shared?' · fürs Team sichtbar':' · privat')} onTitle={()=>setProfile(chatAgent.id)}
    end={<button className="ui-icon-face" aria-label={'Profil von '+chatAgent.name} onClick={()=>setProfile(chatAgent.id)}><Face agent={chatAgent} size={34} working={working.has(chatAgent.id)}/></button>}/>
   <Visibility studio={studio} chat={'agent:'+chatAgent.id}/>
   <Chat studio={studio} place={{kind:'agent',agent:chatAgent}} key={chatAgent.id}/>
   {profile&&<ProfileDialog studio={studio} agentId={profile} onClose={()=>setProfile('')}/>}
  </section>;
  if(chatMember)return <section className="ui-screen">
-  <Bar onBack={()=>go({chat:''})} title={chatMember.name} sub={room.sharing?.['member:'+chatMember.id]?.shared?'fürs Team sichtbar':'privat'} end={<Face name={chatMember.name} photo={photoOf(chatMember,room.project.id)} size={34}/>}/>
+  <Bar onBack={()=>history.state?.studioBack?history.back():go({chat:''},true)} title={chatMember.name} sub={room.sharing?.['member:'+chatMember.id]?.shared?'fürs Team sichtbar':'privat'} end={<Face name={chatMember.name} photo={photoOf(chatMember,room.project.id)} size={34}/>}/>
   <Visibility studio={studio} chat={'member:'+chatMember.id} other={chatMember.name.split(' ')[0]}/>
   <Chat studio={studio} place={{kind:'member',member:chatMember}} key={chatMember.id}/>
  </section>;
  const teamChat=route.chat.startsWith('team:')?room.teamChats?.find(c=>c.chat===route.chat)??null:null;
  if(route.chat.startsWith('team:'))return <TeamChatScreen studio={studio} chat={teamChat}/>;
  return <section className="ui-screen ui-project">
-  <Bar onBack={desktop?undefined:()=>go({page:'start',project:''})} title={room.project.title}
+  <Bar onBack={desktop?undefined:()=>history.state?.studioBack?history.back():go({page:'start',project:''},true)} title={room.project.title}
    sub={teamExpanded?plural(people.length,'Mensch','Menschen')+' · '+plural(agents.length,'Agent','Agenten'):undefined} onTitle={()=>go({info:true,task:''})}
    end={<button className="ui-icon" aria-label="Projektinfo" onClick={()=>go({info:true,task:''})}><Info/></button>}/>
-  {!desktop&&<div className={'ui-team-panel'+(teamExpanded?'':' compact')}>
+  {!desktop&&route.tab==='chat'&&<div className={'ui-team-panel'+(teamExpanded?'':' compact')}>
    <nav className="ui-team" id={teamId} aria-label="Projektteam">
     {agents.map(a=><button key={a.id} className="ui-team-member" aria-label={teamLabel(a.name,'agent:'+a.id,working.has(a.id)?'arbeitet gerade':jobOf(a).title)}
      onClick={()=>go({chat:'agent:'+a.id})} onContextMenu={e=>{e.preventDefault();setProfile(a.id);}}>
@@ -60,12 +61,13 @@ export function ProjectScreen({studio}:{studio:Studio}){
     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg>
    </button>}
   </div>}
-  <div className="ui-tabs" role="tablist">
+  <div className="ui-tabs" role="tablist" aria-label="Projekt">
+   <button role="tab" aria-selected={route.tab==='overview'} onClick={()=>go({tab:'overview'},true)}>Überblick</button>
    <button role="tab" aria-selected={route.tab==='chat'||desktop&&route.tab==='talks'} onClick={()=>go({tab:'chat'},true)}>Chat</button>
    {!desktop&&<button role="tab" aria-selected={route.tab==='talks'} onClick={()=>go({tab:'talks'},true)}>Gespräche{talksUnread(studio)>0&&<b className="ui-count">{talksUnread(studio)}</b>}</button>}
    <button role="tab" aria-selected={route.tab==='tasks'} onClick={()=>go({tab:'tasks'},true)}>Aufgaben{openCount(studio)>0&&<b className="ui-count">{openCount(studio)}</b>}</button>
   </div>
-  {route.tab==='tasks'?<TaskList studio={studio}/>:route.tab==='talks'&&!desktop?<Conversations studio={studio} embedded/>:<Chat studio={studio} place={{kind:'group'}} key={room.project.id}/>}
+  {route.tab==='overview'?<ProjectOverview studio={studio}/>:route.tab==='tasks'?<TaskList studio={studio}/>:route.tab==='talks'&&!desktop?<Conversations studio={studio} embedded/>:<Chat studio={studio} place={{kind:'group'}} key={room.project.id}/>}
   {profile&&<ProfileDialog studio={studio} agentId={profile} onClose={()=>setProfile('')}/>}
  </section>;
 }
@@ -81,17 +83,90 @@ function agentWorking(studio:Studio,t:TeamTask):string|null{
 /** Where a task belongs for me: Bei dir · Offen · Läuft · Erledigt (same rules as everywhere, see taskSummary). */
 function summaryOf(studio:Studio,t:TeamTask):TaskSummary{
  const room=studio.room,access=accessOf(studio.roles,studio.me.id);
- return taskSummary(t,studio.me.id,id=>room?.members.find(m=>m.id===id)?.name??'Jemand',{selfApprove:access.selfApprove,agent:agentWorking(studio,t),canReview:access.review});
+ return taskSummary(t,studio.me.id,id=>room?.members.find(m=>m.id===id)?.name??'Jemand',{selfApprove:access.selfApprove,agent:agentWorking(studio,t)??(studio.team.active?.some(j=>j.task===t.id&&j.action==='codex')?'Die Entwicklung':null),canReview:access.review});
 }
-const openCount=(studio:Studio)=>projectTasks(studio).filter(t=>summaryOf(studio,t).group==='mine').length;
+const reasonOf=(studio:Studio,t:TeamTask)=>!t.contract.cancelled&&(t.status!=='done'||t.awaitingLive)&&(t.contract.blocked||studio.issues[t.id]);
+export const openCount=(studio:Studio)=>projectTasks(studio).filter(t=>!reasonOf(studio,t)&&summaryOf(studio,t).group==='mine').length;
+
+/** The project in reading order on a phone. Details stay with the task that produced them. */
+function ProjectOverview({studio}:{studio:Studio}){
+ const {room,go,issues,active,overview,me}=studio;
+ const [selected,select]=useState('');
+ if(!room)return null;
+ const tasks=projectTasks(studio),p=room.project;
+ const {done,blocked,working,open,total}=projectProgress(tasks,issues,active);
+ const people=room.members.filter(m=>!m.removed),agents=teamOrder(room.agents);
+ const name=(t:TeamTask)=>agentWorking(studio,t)??people.find(m=>m.id===t.assignee)?.name??
+  (t.intended?(agents.find(a=>a.id===t.intended)?.name??'Team')+' vorgesehen':'Noch nicht vergeben');
+ const next=[...blocked,...[...open,...working].sort((a,b)=>Number(summaryOf(studio,b).mine)-Number(summaryOf(studio,a).mine))];
+ const decisions=overview?.decisions.filter(d=>d.project===p.id)??[];
+ const results=tasks.filter(t=>!t.contract.cancelled&&(t.completion.result||t.status==='done'))
+  .sort((a,b)=>(b.live?.at??b.completion.result?.created??overview?.moved[b.id]??0)-(a.live?.at??a.completion.result?.created??overview?.moved[a.id]??0));
+ const notes=room.notes.filter(n=>n.kind==='decision'&&!n.archived);
+ const row=(t:TeamTask,result=false)=>{
+  const reason=t.contract.blocked||issues[t.id];
+  const r=t.completion.result;
+  const detail=result?(t.live?'Online bestätigt · '+when(t.live.at):t.awaitingLive?'Übernommen · Online-Bestätigung fehlt':r?.integrated?'Übernommen':taskState(t).label)
+   :reason||summaryOf(studio,t).text;
+  return <button key={t.id} className="ui-row" onClick={()=>go({task:t.id,info:false})}>
+   <span className={'ui-dot '+(result?taskState(t).tone:reason?'fail':summaryOf(studio,t).mine?'approve':taskState(t).tone)}/>
+   <span className="ui-row-text"><b>{t.title}</b><small>{detail}</small>
+   {!result&&(reason||!t.assignee&&t.intended)&&<small>{name(t)}</small>}</span><span aria-hidden="true">›</span>
+  </button>;
+ };
+ const stats=[[open.length,'Offen'],[working.length,'In Arbeit'],[blocked.length,'Blockiert'],[done.length,'Erledigt']] as const;
+ return <div className="ui-overview">
+  <section className="ui-progress">
+   <h2 className="ui-label">Projektziel</h2>
+   <p>{p.description||'Noch kein Ziel hinterlegt.'}</p>
+   <button onClick={()=>go({tab:'tasks'},true)} aria-label={'Aufgaben öffnen · '+done.length+' von '+total+' erledigt'}>
+    <span className="ui-track">{stats.map(([n,label])=>n>0&&<i key={label} style={{flex:n}} className={'stage-'+label.split(' ')[0]}/>)}</span>
+    <span className="ui-numbers">{stats.map(([n,label])=><span key={label}><b>{n}</b>{label}</span>)}</span>
+   </button>
+  </section>
+  <section className="ui-block">
+   <h2 className="ui-label">Nächste Schritte</h2>
+   {decisions.map(({card})=><button key={card.id} className="ui-row soft" onClick={()=>select(card.id)}>
+    <span className="ui-dot approve"/><span className="ui-row-text"><b>{card.title}</b><small>Vorschlag prüfen</small></span>›</button>)}
+   <Decision studio={studio} selected={selected} select={select}/>
+   {next.length>0?<div className="ui-inbox">{next.slice(0,3).map(t=>row(t))}
+    {next.length>3&&<button className="ui-link" onClick={()=>go({tab:'tasks'},true)}>Alle Aufgaben ansehen ›</button>}</div>
+    :!decisions.length&&<div className="ui-panel"><p>{total?'Alle Aufgaben sind erledigt.':'Besprecht im Chat, womit ihr anfangen möchtet.'}</p>
+     <button className="ui-btn primary" onClick={()=>go({tab:'chat'},true)}>Zum Projektchat</button></div>}
+  </section>
+  <section className="ui-block">
+   <h2 className="ui-label">Ergebnisse</h2>
+   {room.showcase?.url&&<a className="ui-btn" href={room.showcase.url} target="_blank" rel="noreferrer">Projektvorschau öffnen ↗</a>}
+   {room.showcase?.building&&<p className="ui-muted">Die neue Vorschau wird erstellt.</p>}
+   {room.showcase?.error&&<p className="ui-warn">Die letzte Vorschau konnte nicht erstellt werden.</p>}
+   {results.length?<div className="ui-inbox">{results.slice(0,3).map(t=>row(t,true))}
+    {results.length>3&&<details id="more-results" className="ui-fold"><summary>Weitere Ergebnisse ({results.length-3})</summary>{results.slice(3).map(t=>row(t,true))}</details>}</div>
+    :<p className="ui-muted">Hier erscheinen eingereichte und abgeschlossene Arbeiten.</p>}
+  </section>
+  <div className="ui-block">
+   <details className="ui-fold" id="decisions"><summary>Entscheidungen <span>{notes.length}</span></summary>
+    {notes.map(n=><article key={n.id}><b>{n.title}</b><p>{n.body}</p><small>{when(n.updated)}</small></article>)}
+    {!notes.length&&<p className="ui-muted">Noch keine Entscheidung festgehalten.</p>}
+    <button className="ui-link" onClick={()=>go({info:true})}>Zur Projektinfo ›</button>
+   </details>
+   <details className="ui-fold" id="members"><summary>Team <span>{people.length+agents.length}</span></summary>
+    {people.map(m=><button key={m.id} disabled={me.id===m.id} className="ui-row" onClick={()=>go({chat:'member:'+m.id})}>
+     <Face name={m.name} photo={photoOf(m,p.id)} size={36}/><span className="ui-row-text"><b>{m.name}{me.id===m.id?' (du)':''}</b>
+     <small>{plural(next.filter(t=>t.assignee===m.id).length,'offene Aufgabe','offene Aufgaben')}</small></span></button>)}
+    {agents.map(a=><button className="ui-row" key={a.id} onClick={()=>go({chat:'agent:'+a.id})}>
+     <Face agent={a} size={36}/><span className="ui-row-text"><b>{a.name}</b><small>{jobOf(a).title}</small></span></button>)}
+   </details>
+  </div>
+ </div>;
+}
 
 function TaskList({studio}:{studio:Studio}){
  const {go,room}=studio;
  const [adding,setAdding]=useState(false);
  const tasks=projectTasks(studio);
- const group=new Map(tasks.map(t=>[t.id,summaryOf(studio,t).group]));
- const groups=([['mine','Bei dir'],['open','Offen'],['others','Läuft'],['done','Erledigt']] as const)
-  .map(([key,title])=>({title,items:tasks.filter(t=>group.get(t.id)===key)}));
+ const group=new Map(tasks.map(t=>[t.id,reasonOf(studio,t)?'blocked':summaryOf(studio,t).group]));
+ const groups=([['blocked','Blockiert'],['mine','Bei dir'],['open','Offen'],['others','Im Team'],['done','Erledigt']] as const)
+  .map(([key,title])=>({key,title,items:tasks.filter(t=>group.get(t.id)===key)}));
  // An agent is named only while he works on the task; otherwise the person who has it, or nobody.
  const nameOf=(t:TeamTask)=>{
   const intended=t.intended?room!.agents?.find(a=>a.id===t.intended)?.name:null;
@@ -103,7 +178,7 @@ function TaskList({studio}:{studio:Studio}){
   {groups.map(g=>g.items.length>0&&<div key={g.title} className="ui-block">
    <h3 className="ui-label">{g.title} <small>{g.items.length}</small></h3>
    {g.items.map(t=>{const s=taskState(t);return <button key={t.id} className="ui-row" onClick={()=>go({task:t.id,info:false})}>
-    <span className={'ui-dot '+s.tone}/><span className="ui-row-text"><b>{t.title}</b><small>{s.label} · {t.contract?.kind==='code'?'Code':'Sonstiges'} · {nameOf(t)}</small></span>
+    <span className={'ui-dot '+(g.key==='blocked'?'fail':g.key==='mine'?'approve':s.tone)}/><span className="ui-row-text"><b>{t.title}</b><small>{reasonOf(studio,t)||s.label} · {nameOf(t)}</small></span>
    </button>;})}
   </div>)}
   {adding&&<NewTask studio={studio} onClose={()=>setAdding(false)}/>}
@@ -225,11 +300,11 @@ function TeamChatScreen({studio,chat}:{studio:Studio;chat:TeamChat|null}){
   return()=>{alive=false;};
  },[chat,project,room]);
  if(!chat)return <section className="ui-screen">
-  <Bar onBack={()=>go({chat:''})} title="Gespräch"/>
+  <Bar onBack={()=>history.state?.studioBack?history.back():go({chat:''},true)} title="Gespräch"/>
   <div className="ui-hello"><p>Dieses Gespräch ist wieder privat.</p><button className="ui-btn" onClick={()=>go({chat:''})}>Zum Projektchat</button></div>
  </section>;
  return <section className="ui-screen">
-  <Bar onBack={()=>go({chat:''})} title={teamChatTitle(studio,chat)} sub="fürs Team sichtbar · nur lesen" end={<TeamChatFace studio={studio} chat={chat}/>}/>
+  <Bar onBack={()=>history.state?.studioBack?history.back():go({chat:''},true)} title={teamChatTitle(studio,chat)} sub="fürs Team sichtbar · nur lesen" end={<TeamChatFace studio={studio} chat={chat}/>}/>
   <ErrorLine text={error}/>
   {state?<Chat studio={studio} place={{kind:'team',chat:chat.chat,messages:state.messages,more:state.more}} key={chat.chat}/>:<div className="ui-loading" role="status">Gespräch wird geladen …</div>}
  </section>;

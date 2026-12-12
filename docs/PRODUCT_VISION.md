@@ -1,6 +1,12 @@
 # SCHMAQQ Workspace — Produktvision
 _Status: Architekturvorschlag R1, 17.10.2026. Langfristige Absicht, kein Funktionsnachweis. Eine Freigabe erfolgt durch Review/Merge._
 
+## Fortschritt am 12.12.2026
+
+Im Entwicklungszweig führt die Zentrale persönliche Aufgaben und Vorschläge aus mehreren Projekten zusammen.
+Auf dem Handy führen die Projektkarten zum Ziel, den nächsten Schritten und den Ergebnissen des Teams. Die Benutzer entscheiden weiterhin selbst. Die erste gemeinsame Abnahme mit zwei Personen steht aus.
+Prüfablauf und offene Punkte stehen in [WORKLIST.md](WORKLIST.md).
+
 ## Nordstern
 
 **SCHMAQQ Workspace ist ein universeller digitaler Arbeitsraum, in dem Menschen und KI-Agenten gemeinsam an nachvollziehbaren Ergebnissen arbeiten.** Er soll ohne KI bereits nützlich sein: Projekte, Aufgaben, Austausch, Wissen, Dokumente, Entscheidungen, Freigaben. Agenten erweitern die Handlungsfähigkeit; sie ersetzen weder Verantwortung noch Zugriffsregeln.
@@ -76,7 +82,7 @@ Früh nötig sind saubere Kosten-/Verbrauchszuordnung, Budgetgrenzen, Abbruch, I
 ## Verbindliche Querverweise
 
 - Technisches Zielbild: [ARCHITECTURE.md](ARCHITECTURE.md)
-- Priorisierte Nachweise: [ROADMAP.md](archive/ROADMAP.md)
+- Priorisierte Nachweise: [WORKLIST.md](WORKLIST.md)
 - Bestehende Funktionen und offene Evidence: [STATUS.json](STATUS.json)
-- Technische Übergabe: [HANDOFF.md](archive/HANDOFF.md)
+- Technische Übergabe: [HANDOFF.md](HANDOFF.md)
 - Integrationsgrenzen: [INTEGRATION_BOUNDARIES.md](archive/INTEGRATION_BOUNDARIES.md)

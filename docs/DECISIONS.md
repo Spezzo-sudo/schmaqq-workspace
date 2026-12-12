@@ -2,6 +2,18 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 12.12.2026 – Mobile Projektübersicht
+
+- Der Einstieg über eine Projektkarte öffnet den Überblick. Ein neues Projekt beginnt im Chat. Direkte Links auf Aufgaben und Gespräche bleiben erhalten.
+- Der Balken zeigt die Verteilung der Aufgaben nach Zustand. Jede aktive oder erledigte Aufgabe zählt einmal. Abgebrochene Arbeiten fallen aus der Zählung.
+- Der Rückblick verwendet einen Zeitstempel im Browser je Konto. Eine Übernahme gilt für sich allein noch nicht als bestätigte Veröffentlichung.
+
+## 12.12.2026 – Zentrale
+
+- Die persönliche Aufgabenliste folgt derselben Entscheidung wie „Bei dir“. Vorschläge verwenden die Entscheidungskarte des Gesprächs und die dort geltenden Rechte.
+- Die Zentrale zeigt offene Schritte, Hindernisse, laufende Aufträge und Projekte. Das Konto enthält die Verbrauchsübersicht.
+- Für die Abnahme bleiben der gemeinsame Praxistest und die anschließende Beobachtung über 14 Tage offen.
+
 ## 10.12.2026 (Sicherheitsprüfung Stufe 2, Nachbesserung)
 - **GitHub verbindet nur der Inhaber:** Installationen trägt nur der Studio-Inhaber ein; ein Eintrag wird nie überschrieben. Vorher konnte ein Mitglied im eigenen Installationsablauf eine fremde Installations-Nummer melden und so den Eintrag übernehmen. Nummern und Kontonamen sieht nur der Inhaber. Schlüssel gibt es nur für Installationen des Inhabers und Repositorys, die er in einem Projekt einträgt, das er leitet.
 - **Neue Server-Worker:** `register-worker.mjs` markiert das registrierte Gerät gleich als Server-Worker; die Anzeige stimmt sofort.

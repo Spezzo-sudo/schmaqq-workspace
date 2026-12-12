@@ -58,7 +58,7 @@ function unreadFor(db,project,member,view){
  return Math.min(99,count);
 }
 // Task proposal card of an agent. Only the verified run message carries the id; status comes from the server record.
-function proposalCard(db,proposalId,message,viewer){
+export function proposalCard(db,proposalId,message,viewer){
  const p=visibleProposal(db,proposalId);
  if(!p||p.message!==message.id||p.project!==message.channel)return null;
  if(p.kind==='plan'){

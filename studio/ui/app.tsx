@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {api,q,readRoute,routeURL,type Member,type Overview,type Project,type Resource,type Roles,type RoomState,type Route,type Runs,type Team} from './api';
 import {onLiveSignal} from './live';
-import {runActive} from './model';
+import {runActive,failures} from './model';
 import {StartScreen,Menu} from './start';
 import {ProjectScreen,Conversations} from './project';
 import {TaskScreen} from './task';
@@ -14,7 +14,7 @@ export type Me={id:string;name:string;email:string};
 export type Studio={
  me:Me;route:Route;go:(next:Partial<Route>,replace?:boolean)=>void;
  projects:Project[];team:Team;members:Member[];resources:Resource[];agentsReady:boolean|null;
- room:RoomState|null;runs:Runs;roles:Roles|null;overview:Overview|null;reload:()=>Promise<void>;reloadRuns:()=>Promise<boolean>;
+ issues:Record<string,string>;active:Set<string>;room:RoomState|null;runs:Runs;roles:Roles|null;overview:Overview|null;reload:()=>Promise<void>;reloadRuns:()=>Promise<boolean>;
  desktop:boolean;openMenu:()=>void;
 };
 
@@ -44,23 +44,41 @@ export default function StudioApp({user}:{user:{userId:string;displayName:string
   const before=readRoute();
   const target=readRoute(routeURL({...(next.project===undefined&&next.page===undefined?before:{}),...next}).slice(1));
   const accountOverview=before.page==='account'&&!before.account&&target.page==='account'&&!!target.account;
-  history[replace||history.state?.studioMenu?'replaceState':'pushState'](accountOverview?{accountOverview:true}:null,'',routeURL(target));setRoute(target);setMenu(false);scrollTo(0,0);
+  const push=!replace&&!history.state?.studioMenu;
+  if(push){
+   const list=document.querySelector<HTMLElement>('.ui-start,.ui-project .ui-tasks,.ui-project .ui-overview,.ui-project .ui-talks.embedded');
+   if(list)history.replaceState({...history.state,listTop:list.scrollTop,expanded:Array.from(list.querySelectorAll('details[open]')).map(d=>d.id).filter(Boolean)},'');
+  }
+  const back=push&&(target.task||target.info||target.chat||before.page==='start'&&target.project);
+  history[push?'pushState':'replaceState'](accountOverview?{accountOverview:true}:back||replace&&before.project===target.project&&history.state?.studioBack?{studioBack:true}:null,'',routeURL(target));setRoute(target);setMenu(false);scrollTo(0,0);
  },[]);
  useEffect(()=>{const f=()=>{setRoute(readRoute());setMenu(history.state?.studioMenu===true);};addEventListener('popstate',f);return()=>removeEventListener('popstate',f);},[]);
 
+ useLayoutEffect(()=>{
+  if(route.task||route.info||route.chat||!loaded||(route.project&&!room)||(!route.project&&!overview))return;
+  const list=document.querySelector<HTMLElement>('.ui-start,.ui-project .ui-tasks,.ui-project .ui-overview,.ui-project .ui-talks.embedded');
+  if(!list||list.dataset.restored)return;
+  list.dataset.restored='yes';
+  for(const d of list.querySelectorAll<HTMLDetailsElement>('details'))if(history.state?.expanded?.includes(d.id))d.open=true;
+  list.scrollTop=history.state?.listTop??0;
+ },[route,loaded,room,overview]);
+ const generation=useRef(0);
  const reload=useCallback(async()=>{
-  const project=current.current;
+  const project=current.current,request=++generation.current;
   try{
-   const [p,t,m,a,r,roleState]=await Promise.all([api<{rooms:Project[]}>('/api/rooms'),api<Team>('/api/team'),api<{members:Member[]}>('/api/workspace'),
+   const [p,t,m,a,r,roleState,o]=await Promise.all([api<{rooms:Project[]}>('/api/rooms'),api<Team>('/api/team'),api<{members:Member[]}>('/api/workspace'),
     api<{resources:Resource[]}>('/api/ai').catch(()=>({resources:[]})),project?api<RoomState>('/api/room?project='+q(project)):Promise.resolve(null),
-    project?api<Roles>('/api/project-roles?project='+q(project)).catch(()=>null):Promise.resolve(null)]);
-   // Start shows the overview across all projects; inside a project it is not needed.
-   if(!project)void api<Overview>('/api/overview').then(o=>{if(!current.current)setOverview(o);}).catch(()=>{});
+    project?api<Roles>('/api/project-roles?project='+q(project)).catch(()=>null):Promise.resolve(null),
+    api<Overview>('/api/overview').catch(()=>null)]);
+   if(request!==generation.current||project!==current.current)return;
+   const complete=o&&o.rights&&o.decisions&&o.failures&&p.rooms.every(room=>o.rights[room.id]);
+   setOverview(complete?o:null);
    setProjects(p.rooms);setTeam(t);setMembers(m.members);setResources(a.resources);
    if(project===current.current)setProjectData({project,room:r,roles:roleState});
-   setError('');
+   setError(complete?'':'Übersicht unvollständig. Bitte erneut laden.');
   }catch(e){
-   if(project===current.current){
+   if(request===generation.current&&project===current.current){
+    setOverview(null);
     const error=e as Error & {status?:number};
     if(project&&(error.status===403||error.status===404)){
      setProjectData({project:'',room:null,roles:null});
@@ -70,7 +88,7 @@ export default function StudioApp({user}:{user:{userId:string;displayName:string
     setError(error.message);
    }
   }
-  finally{setLoaded(true);}
+  finally{if(request===generation.current)setLoaded(true);}
  },[go]);
  const reloadRuns=useCallback(async()=>{
   const project=current.current;
@@ -82,9 +100,9 @@ export default function StudioApp({user}:{user:{userId:string;displayName:string
  // Live: the server says "something changed here"; while agents work, look a bit more often.
  useEffect(()=>{
   let timer:ReturnType<typeof setTimeout>|undefined,alive=true;
-  const tick=async()=>{const busy=await reloadRuns();if(alive)timer=setTimeout(tick,busy?2500:15000);};
+  const tick=async()=>{const busy=await reloadRuns();if(alive&&!document.hidden&&(!current.current||readRoute().tab==='overview'))void reload();if(alive)timer=setTimeout(tick,busy?2500:15000);};
   timer=setTimeout(tick,2500);
-  const stop=onLiveSignal(signal=>{if(signal.type==='runs'){void reloadRuns();}else void reload();if(signal.project===current.current)void reloadRuns();});
+  const stop=onLiveSignal(signal=>{if(!current.current||signal.type!=='runs')void reload();if(signal.type==='runs'||signal.project===current.current)void reloadRuns();});
   const visible=()=>{if(!document.hidden){void reload();void reloadRuns();}};document.addEventListener('visibilitychange',visible);
   return()=>{alive=false;clearTimeout(timer);stop();document.removeEventListener('visibilitychange',visible);};
  },[reload,reloadRuns]);
@@ -101,7 +119,11 @@ export default function StudioApp({user}:{user:{userId:string;displayName:string
   else setMenu(false);
  };
  const agentsReady=runs.configured?runs.online!==false:null;
- const studio:Studio={me,route,go,projects,team,members,resources,agentsReady,room,runs,roles,overview,reload,reloadRuns,desktop,openMenu};
+ const active=new Set(overview?.working.flatMap(w=>w.task?[w.task]:[]));
+ const issues={...overview?.jobFailures};
+ for(const f of overview?.failures??[])if(f.task&&!active.has(f.task))
+  issues[f.task]??=failures[f.errorCode??'']??'Der Agent hat nicht geantwortet.';
+ const studio:Studio={issues,active,me,route,go,projects,team,members,resources,agentsReady,room,runs,roles,overview,reload,reloadRuns,desktop,openMenu};
  if(!loaded)return <main className="ui-loading" role="status">Studio wird geladen …</main>;
 
  const inProject=route.page==='project'&&!!route.project;
