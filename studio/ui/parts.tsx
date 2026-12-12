@@ -40,7 +40,7 @@ export function Brand({onHome}:{onHome?:()=>void}={}){
 }
 
 export function ScrollHint(){
- const anchor=useRef<HTMLDivElement>(null),[show,setShow]=useState(false),[next,setNext]=useState('');
+ const anchor=useRef<HTMLDivElement>(null),[show,setShow]=useState(false);
  useEffect(()=>{
   const element=anchor.current,screen=element?.parentElement;
   if(!screen)return;
@@ -51,7 +51,6 @@ export function ScrollHint(){
    const bottomPadding=parseFloat(getComputedStyle(screen).paddingBottom);
    const remaining=screen.scrollHeight-screen.clientHeight-screen.scrollTop-bottomPadding;
    setShow(!editing&&!keyboard&&remaining>28);
-   setNext(nextSection(screen)?.name??'');
   };
   let frame=0;
   const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update);};
@@ -73,30 +72,14 @@ export function ScrollHint(){
    viewport?.removeEventListener('resize',schedule);
   };
  },[]);
- // A bar at the bottom edge (owner, 12.12.2026): says what comes next and scrolls there. It sits in the screen's
- // reserved bottom space, so no row is hidden under it at the end of the page.
+ // A bar at the bottom edge (owner, 12.12.2026): shows that more comes and scrolls on. No section names (owner).
  const go=()=>{
   const screen=anchor.current?.parentElement;if(!screen)return;
-  const smooth=matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth';
-  const target=nextSection(screen);
-  if(target)screen.scrollBy({top:target.element.getBoundingClientRect().top-screen.getBoundingClientRect().top-8,behavior:smooth});
-  else screen.scrollBy({top:screen.clientHeight*.75,behavior:smooth});
+  screen.scrollBy({top:screen.clientHeight*.75,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  };
- return <div className="ui-scroll-hint" ref={anchor}>{show&&<button key={next} aria-label={'Weiter nach unten'+(next?': '+next:'')} onClick={go}>
-  <span>{next?<>Weiter: <b>{next}</b></>:'Weiter nach unten'}</span><span className="ui-scroll-chev" aria-hidden="true">⌄</span>
+ return <div className="ui-scroll-hint" ref={anchor}>{show&&<button aria-label="Weiter nach unten" onClick={go}>
+  <span>Weiter nach unten</span><span className="ui-scroll-chev" aria-hidden="true">⌄</span>
  </button>}</div>;
-}
-
-/** The first section heading below the visible part of a scrolling screen, with its name (without its count). */
-function nextSection(screen:HTMLElement):{element:HTMLElement;name:string}|null{
- const bottom=screen.getBoundingClientRect().bottom-24;
- for(const element of screen.querySelectorAll<HTMLElement>('.ui-label')){
-  if(element.getBoundingClientRect().top<=bottom||!element.offsetParent)continue;
-  const own=[...element.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent).join('').trim();
-  const name=(own||element.textContent||'').replace(/\s*\d+\s*$/,'').trim();
-  if(name)return {element,name:name.charAt(0).toUpperCase()+name.slice(1).toLowerCase()};
- }
- return null;
 }
 
 export function Dialog({title,onClose,children,wide=false}:{title:string;onClose:()=>void;children:ReactNode;wide?:boolean}){
