@@ -38,3 +38,16 @@ test('real runner binds tests and built previews to source snapshots, detecting 
   assert.deepEqual(sourceEvidence({revision:'bad',observedAt:1,private:'not shared'}),{revision:null,observedAt:1});
  }finally{runner?.close();assert.ok(dir.startsWith(path.join(os.tmpdir(),'studio-source-')));rmSync(dir,{recursive:true,force:true});}
 });
+
+test('group rights set by the worker do not change the source revision; the executable bit does',async t=>{
+ const {mkdtempSync,writeFileSync,chmodSync,rmSync}=await import('node:fs');const os=await import('node:os');const path=await import('node:path');const {execFileSync}=await import('node:child_process');
+ const {sourceRevision}=await import('./source-revision.mjs');
+ const dir=mkdtempSync(path.join(os.tmpdir(),'rev-mode-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ execFileSync('git',['init','-q'],{cwd:dir});writeFileSync(path.join(dir,'a.txt'),'x');chmodSync(path.join(dir,'a.txt'),0o600);
+ execFileSync('git',['-c','user.name=t','-c','user.email=t@t','add','.'],{cwd:dir});execFileSync('git',['-c','user.name=t','-c','user.email=t@t','commit','-qm','a'],{cwd:dir});
+ const before=(await sourceRevision(dir)).revision;
+ chmodSync(path.join(dir,'a.txt'),0o660);
+ assert.equal((await sourceRevision(dir)).revision,before,'g+rw from the launcher is no source change');
+ chmodSync(path.join(dir,'a.txt'),0o770);
+ assert.notEqual((await sourceRevision(dir)).revision,before,'becoming executable is a change');
+});
