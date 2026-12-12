@@ -108,3 +108,8 @@ function withExtension(hello,type,data){
  const head=Buffer.from([0x16,0x03,0x01,body.length>>8,body.length&255]);
  return Buffer.concat([head,body]);
 }
+
+test('preparation of Python projects may download packages; Codex runs still may not',async()=>{
+ const {defaultAllow,codexAllow}=await import('./deploy/worker/egress-proxy.mjs');
+ for(const host of ['pypi.org','files.pythonhosted.org']){assert.ok(defaultAllow.includes(host),host);assert.ok(!codexAllow.includes(host),host);}
+});
