@@ -16,7 +16,8 @@ import {publicAddress} from '../../studio-plugin-auth.mjs';
 
 // ssh.github.com: git over SSH on port 443 with per-repository deploy keys.
 // auth.openai.com, chatgpt.com, api.openai.com: kept for the normal job list as before (unchanged behaviour).
-export const defaultAllow=Object.freeze(['studio.schmaqq.com','registry.npmjs.org','github.com','ssh.github.com','codeload.github.com','objects.githubusercontent.com','auth.openai.com','chatgpt.com','api.openai.com']);
+// pypi.org and files.pythonhosted.org: Python projects (e.g. Klimafinder) install their build tools in the preparation (12.12.2026).
+export const defaultAllow=Object.freeze(['studio.schmaqq.com','registry.npmjs.org','pypi.org','files.pythonhosted.org','github.com','ssh.github.com','codeload.github.com','objects.githubusercontent.com','auth.openai.com','chatgpt.com','api.openai.com']);
 /** Codex units (sign-in, status, code runs) have their own, narrow way out on a second listener: only the hosts the
  * pinned Codex (0.169.0) talks to with a ChatGPT sign-in. Found in the binary's own endpoint strings:
  * auth.openai.com (device code /api/accounts/deviceauth/*, token refresh /oauth/token, revoke), chatgpt.com

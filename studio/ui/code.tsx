@@ -21,6 +21,8 @@ async function waitJob(id:string){
 /** Technical messages from git or the server, said in plain words; unknown ones stay as they are. */
 export function plainError(message:string){
  if(/Remote branch \S+ not found|repository is empty/i.test(message))return 'Das Repository ist noch ganz leer. Studio konnte die erste Datei nicht anlegen. Leg auf GitHub einmal eine README an und tippe dann „Nochmal“.';
+ // Downloads during the preparation (pip, npm) refused by the server's allowlist: not a GitHub permission (12.12.2026).
+ if(/ProxyError|Tunnel connection failed|Cannot connect to proxy|Projektvorbereitung fehlgeschlagen/i.test(message))return 'Beim Vorbereiten konnte der Server benötigte Pakete nicht herunterladen. Das liegt am Server, nicht an deinem Code. Sag dem Inhaber von Studio Bescheid und tippe danach „Nochmal“.';
  if(/Authentication failed|could not read Username|Permission denied|403/i.test(message))return 'Studio darf noch nicht auf diesen Code zugreifen. Prüfe auf GitHub, ob die Studio-App das Repository sehen darf.';
  if(/not found|Repository not found|404/i.test(message))return 'Diesen Code findet Studio auf GitHub nicht. Stimmt der Link?';
  if(/timeout|timed out|ETIMEDOUT|nicht erreichbar/i.test(message))return 'GitHub oder der Server antwortet gerade nicht. Bitte gleich nochmal.';
