@@ -20,6 +20,14 @@ Unter „Wartet auf dich“ öffnest du Vorschläge und deine Aufgaben. „Block
 Kontingent und Wochenübersicht findest du unter „Mein Konto“. Mit „Alle anzeigen“ erreichst du auch lange Listen.
 Wenn die Übersicht unvollständig ist, tippe auf „Nochmal“.
 
+## Vom Handy ins Projekt
+
+Tippe auf die Projektkarte. **Überblick** zeigt das Ziel, die Anzahl der Aufgaben je Status und die nächsten Schritte. Wenn etwas festhängt, steht der Grund bei der Aufgabe. Ein Tipp auf die Zahlen öffnet alle Aufgaben. Im **Chat** schreibst du ans Projekt. Unter **Gespräche** findest du einzelne Personen und Agenten. Über **Aufgaben** öffnest du die Arbeit und das zugehörige Gespräch.
+
+Unter Ergebnisse steht, was das Team geliefert hat. „Übernommen“ beschreibt eine Änderung am Code. „Online bestätigt“ erscheint bei einer für diese Fassung gespeicherten Bestätigung. Eine Projektvorschau kann davon abweichen.
+
+In der Zentrale zeigt der Rückblick bis zu 100 Änderungen an Aufgaben. Der letzte Besuch wird je Konto in diesem Browser gemerkt. Auf einem neuen Gerät oder bei blockiertem Browserspeicher siehst du die letzten Einträge ohne persönlichen Vergleich.
+
 ## Agenten holen
 
 - **@Name** im Chat: genau dieser Agent antwortet. Ohne @Name schweigen alle.

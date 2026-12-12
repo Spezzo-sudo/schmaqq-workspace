@@ -40,6 +40,11 @@ neuen Funktionen dazu. Jede Phase ist ein eigenes Paket: prüfen (`node selfhost
 - ✅ Oberflächenbeschreibung, Anleitung und Status aktualisiert.
 - ☐ Nach Prüfung separat übernehmen und für den Betrieb freigeben.
 
+### Mobile Orientierung am 12.12.2026
+- ✅ Im Entwicklungszweig führen Projektkarten zum Überblick. Aufgaben, Team und Ergebnisse bleiben vom Handy aus erreichbar.
+- ✅ Projektübergreifende Teamaufgaben, Rückblick je Browser und gemeinsame Behandlung von Hindernissen.
+- ☐ Auf echten Geräten die Bildschirmtastatur, schmale Displays, Zurück-Geste und Rückkehr nach einer Unterbrechung prüfen.
+
 ## Phase 4 – Einmal echt durchspielen (Marco und Claude zusammen)
 - ☐ Im aktiven Klimafinder-Projekt die Teilnahme beider Personen bestätigen. Am 12.12. war kein aktives Projekt für beide Konten sichtbar. Rollen nur nach ausdrücklicher Freigabe ändern.
 - ☐ Markus prüft mit seinem Konto den Projektzugang und das Programmierkonto. Einen kleinen Auftrag mit eindeutig prüfbarem Ergebnis wählen.

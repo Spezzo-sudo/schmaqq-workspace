@@ -21,7 +21,7 @@ export function TaskScreen({studio}:{studio:Studio}){
  const [menu,setMenu]=useState(false),[editing,setEditing]=useState(false),[resultForm,setResultForm]=useState(false);
  const load=useCallback(async()=>{try{setDetail(await api<TaskDetail>('/api/collaboration/task?id='+q(route.task)));setError('');}catch(e){setError((e as Error).message);}},[route.task]);
  useEffect(()=>{let alive=true;api<TaskDetail>('/api/collaboration/task?id='+q(route.task)).then(d=>{if(alive){setDetail(d);setError('');}}).catch(e=>{if(alive)setError((e as Error).message);});return()=>{alive=false;};},[route.task,room]);
- const close=()=>go({task:''});
+ const close=()=>history.state?.studioBack?history.back():go({task:''},true);
  if(!room)return null;
  if(!detail)return <section className="ui-screen"><Bar onBack={close} title="Aufgabe"/><ErrorLine text={error}/>{!error&&<p className="ui-loading">Wird geladen …</p>}</section>;
  const task=detail.task,contract=task.contract,access=accessOf(roles,me.id),state=taskState(task);

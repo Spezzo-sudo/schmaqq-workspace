@@ -364,3 +364,40 @@ a.ui-btn{text-decoration:none;color:var(--ink)}
 .ui-week{table-layout:fixed;overflow-wrap:anywhere}
 @media(min-width:700px){.ui-zentrale:not(.split) .ui-project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:1180px){.wide .ui-zentrale:not(.split) .ui-project-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* The four project destinations fit in one row on narrow touch screens. */
+.ui-project>.ui-tabs{align-items:stretch}
+.ui-project>.ui-tabs button{min-height:48px;position:relative;padding:8px 4px;line-height:1.2}
+.ui-project>.ui-tabs .ui-count{position:absolute;top:1px;right:4px;min-width:15px;height:15px;font-size:10px;padding:0 4px}
+@media(max-width:480px){
+ .ui-project>.ui-tabs button{flex:1 1 auto;padding:12px 2px;font-size:clamp(13px,3.8vw,15px)}
+ .ui-app:not(.wide) .ui-project>.ui-tabs button:has(.ui-count){padding-top:16px;padding-bottom:5px}
+}
+.ui-overview{overflow-y:auto;min-height:0;flex:1;padding:12px 0 calc(32px + env(safe-area-inset-bottom));overflow-wrap:anywhere}
+.ui-overview>.ui-block>.ui-muted{padding:0 6px}
+.ui-overview>.ui-block>.ui-btn{margin:4px 0 10px}
+.ui-overview button,.ui-fold button,.ui-fold summary,.ui-inbox button{min-height:46px}
+.ui-progress,.ui-fold{background:var(--card);border-radius:var(--r);border:1px solid var(--line);overflow-wrap:anywhere}
+.ui-progress{padding:16px;margin:0 12px}
+.ui-progress p{font-size:17px;font-weight:600;line-height:1.35;margin:8px 0 14px;white-space:pre-line}
+.ui-progress button{display:block;width:100%}
+.ui-track{display:flex;height:7px;gap:3px;background:var(--deep);border-radius:8px;overflow:hidden}
+.ui-track i{border-radius:6px}
+.stage-Offen{background:#aaa699}.stage-In{background:var(--work)}.stage-Blockiert{background:var(--fail)}.stage-Erledigt{background:var(--ok)}
+.ui-numbers{display:grid;grid-template-columns:repeat(4,1fr);margin:10px -8px 0}
+.ui-numbers span{font-size:clamp(12px,3.5vw,14px);color:var(--muted)}
+.ui-numbers b{display:block;font-size:21px;color:var(--ink)}
+.ui-fold+.ui-fold{margin-top:10px}
+.ui-fold summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;list-style:none;padding:12px 14px}
+.ui-fold summary::-webkit-details-marker{display:none}
+.ui-fold summary:after{content:'⌄';margin-left:auto;font-size:19px;line-height:1}
+.ui-fold[open] summary:after{transform:rotate(180deg)}
+.ui-fold summary span{font-size:13px;border-radius:20px;background:var(--deep);padding:2px 8px}
+.ui-fold>article,.ui-fold>p,.ui-fold>.ui-link{padding:4px 14px 10px;white-space:pre-wrap}
+.ui-fold>.ui-row{padding:10px 14px}
+.ui-fold>.ui-row:disabled{opacity:1}
+.ui-pill.ui-danger{background:#fbe2dc;color:#952c20}
+@media(max-height:500px) and (orientation:landscape){
+ .ui-project .ui-team-panel.compact{display:none}
+ .ui-project .ui-tabs button{padding-block:5px}
+}

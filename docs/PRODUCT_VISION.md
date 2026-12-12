@@ -4,7 +4,7 @@ _Status: Architekturvorschlag R1, 17.10.2026. Langfristige Absicht, kein Funktio
 ## Fortschritt am 12.12.2026
 
 Im Entwicklungszweig führt die Zentrale persönliche Aufgaben und Vorschläge aus mehreren Projekten zusammen.
-Die Benutzer entscheiden weiterhin selbst. Die erste gemeinsame Abnahme mit zwei Personen steht aus.
+Auf dem Handy führen die Projektkarten zum Ziel, den nächsten Schritten und den Ergebnissen des Teams. Die Benutzer entscheiden weiterhin selbst. Die erste gemeinsame Abnahme mit zwei Personen steht aus.
 Prüfablauf und offene Punkte stehen in [WORKLIST.md](WORKLIST.md).
 
 ## Nordstern

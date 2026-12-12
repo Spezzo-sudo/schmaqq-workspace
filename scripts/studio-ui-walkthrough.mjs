@@ -112,6 +112,10 @@ try{
  expect(await screen('entscheidung','/',390,async p=>{
   await p.getByRole('button',{name:/Website für das Café.*Plan prüfen/}).click();
  }),'Plan annehmen');
+ expect(await screen('projekt-entscheidung','/',390,async p=>{
+  await p.locator('.ui-project-grid .project').first().tap();
+  await p.getByRole('button',{name:/Website für das Café.*Vorschlag prüfen/}).tap();
+ },{hasTouch:true,isMobile:true}),'Plan annehmen');
  expect(await screen('04-plan','/?p='+project,390,async p=>{
   const bottom=await p.locator('.ui-stream').evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop);
   if(bottom>1)throw new Error('Chat öffnet nicht bei der neuesten Nachricht.');
@@ -134,6 +138,31 @@ try{
  },{viewport:{width:390,height:620}});
  expect(accepted,'Öffnen ›');expect(accepted,'Otto');
  if(accepted.includes('@Otto bitte übernimm'))throw new Error('Otto wurde ohne Code des Projekts beauftragt.');
+ for(const width of [320,390,768,1440]){
+  await screen('projekt-ueberblick-'+width,'/?p='+project+'&tab=overview',width,async p=>{
+   await p.locator('.ui-overview').waitFor();
+   const fit=await p.locator('.ui-tabs').evaluate(el=>el.scrollWidth<=el.clientWidth&&
+    [...el.children].every(b=>b.getBoundingClientRect().height>=44));
+   if(!fit||await p.locator('.ui-overview').evaluate(el=>el.scrollWidth>el.clientWidth))throw new Error('Überblick passt nicht bei '+width);
+   if(width<1000){
+    const list=p.locator('.ui-overview');
+    await p.locator('#members summary').tap();
+    await p.locator('#members').scrollIntoViewIfNeeded();
+    const before=await list.evaluate(el=>el.scrollTop);
+    await p.locator('#members').getByText('Otto',{exact:true}).tap();
+    await p.getByRole('button',{name:'Zurück',exact:true}).tap();
+    await list.waitFor();
+    if(!await p.locator('#members').evaluate(el=>el.open)||Math.abs(await list.evaluate(el=>el.scrollTop)-before)>2)
+     throw new Error('Rückweg zum Team verschoben');
+    await p.locator('#members summary').tap();
+    await p.getByRole('tab',{name:/Aufgaben/}).tap();
+    await p.getByText('Startseite mit Öffnungszeiten').first().tap();
+    await p.getByRole('button',{name:'Zurück',exact:true}).tap();
+    await p.locator('.ui-tasks').waitFor();
+    await p.getByRole('tab',{name:'Überblick'}).tap();
+   }
+  },width<1000?{hasTouch:true,isMobile:true}:{});
+ }
  expect(await screen('06-tasks','/?p='+project+'&tab=tasks',390),'Startseite mit Öffnungszeiten');
  expect(await screen('07-info','/?p='+project+'&info=1',390),'GitHub einrichten');
  expect(await screen('07b-new-code','/?p='+project+'&info=1',390,async p=>{

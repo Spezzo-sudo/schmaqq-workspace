@@ -17,7 +17,7 @@ geändert hat → Frau Kern wird automatisch gefragt → Mensch: „Ansehen“ �
 ## Entwicklungszweig vom 12.12.2026
 
 Die Zentrale zeigt Vorschläge, eigene Aufgaben, Blockaden und laufende Aufträge.
-Kontingent und Woche stehen in „Mein Konto“. Nachweise und Grenzen stehen in STATUS.json.
+Projektkarten öffnen den Überblick mit Aufgabenstand, Ergebnissen und Team. Der Rückblick berücksichtigt bis zu 100 gespeicherte Meilensteine. Kontingent und Woche stehen in „Mein Konto“. Nachweise und Grenzen stehen in STATUS.json.
 Für die Abnahme gelten die Schritte in WORKLIST.md. Merge und Livegang stehen aus.
 
 ## Zuletzt bestätigter Betrieb am 12.12.2026 (studio.schmaqq.com)

@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import type {Studio} from './app';
 import {api,clock,newId,plural,signOut,when,type Agent,type PlanWindow,type Project} from './api';
 import {Face,photoOf} from './avatar';
-import {duration,failures,stepLabel,teamOrder} from './model';
+import {duration,failures,stepLabel,taskState,teamOrder} from './model';
 import {Brand,Checklist,Dialog,Field,Plus} from './parts';
 
 import {inboxTasks} from './next-step';
@@ -10,7 +10,7 @@ import {ProposalCard} from './chat';
 
 type Entry={key:string;title:string;detail:string;open:()=>void};
 function Queue({label,rows,blocked=false}:{label:string;rows:Entry[];blocked?:boolean}){
- const [all,setAll]=useState(false);
+ const [all,setAll]=useState(()=>!!history.state?.[label]);
  if(!rows.length)return null;
  return <section className="ui-block">
   <h2 className="ui-label">{label} <small>{rows.length}</small></h2>
@@ -19,38 +19,68 @@ function Queue({label,rows,blocked=false}:{label:string;rows:Entry[];blocked?:bo
     <span className={'ui-dot '+(blocked?'fail':'approve')}/>
     <span className="ui-row-text"><b>{row.title}</b><small>{row.detail}</small></span><span aria-hidden="true">›</span>
    </button>)}
-   {rows.length>5&&<button className="ui-link" aria-expanded={all} onClick={()=>setAll(!all)}>{all?'Weniger anzeigen':'Alle '+rows.length+' anzeigen'}</button>}
+   {rows.length>5&&<button className="ui-link" aria-expanded={all} onClick={()=>{history.replaceState({...history.state,[label]:!all},'');setAll(!all);}}>{all?'Weniger anzeigen':'Alle '+rows.length+' anzeigen'}</button>}
   </div>
  </section>;
 }
 
-export function StartScreen({studio}:{studio:Studio}){
- const {me,projects,team,go,overview}=studio;
- const [creating,setCreating]=useState(false),[selected,select]=useState('');
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
+/** The previous visit is local to this browser and account. A refresh never advances the current cutoff. */
+function Changes({studio}:{studio:Studio}){
+ const {me,overview,projects,go,members}=studio;
+ const key='studio:last-home:'+me.id;
+ const read=()=>{try{return Number(localStorage.getItem(key))||0;}catch{return 0;}};
+ const [since,setSince]=useState(read);
+ const at=overview?.at;
+ useEffect(()=>{
+  if(!at||document.hidden)return;
+  try{localStorage.setItem(key,String(Math.max(at,read())));}catch{/* Storage is optional. */}
+ },[at,key]);
+ useEffect(()=>{
+  const resume=()=>{if(!document.hidden){setSince(read());}};
+  document.addEventListener('visibilitychange',resume);
+  return()=>document.removeEventListener('visibilitychange',resume);
+ },[key]);
+ const changes=overview?.changes??[];
+ const recent=changes.slice(0,100),fresh=recent.filter(c=>c.created>since);
+ if(!recent.length)return null;
+ return <div className="ui-block">
+  <details id="changes" className="ui-fold">
+   <summary>{since?'Seit deinem letzten Besuch':'Letzte Änderungen'} <span>{since?fresh.length:recent.length}{changes.length>100&&fresh.length===100?'+':''}</span></summary>
+   <p className="ui-muted">{since?'Auf diesem Gerät · '+when(since):'Erster Besuch auf diesem Gerät'} · bis zu 100 letzte Einträge</p>
+   {recent.map(c=><button key={c.id} className="ui-row" onClick={()=>go({page:'project',project:c.project,task:c.task})}>
+    <span className={'ui-dot '+(since&&c.created>since?'approve':'open')}/>
+    <span className="ui-row-text"><b>{c.title}</b><small>{projects.find(p=>p.id===c.project)?.title} · {c.label}</small>
+     <small>{members.find(m=>m.id===c.actor)?.name??'Team'} · {when(c.created)}</small></span>
+   </button>)}
+  </details>
+ </div>;
+}
+
+function TeamWork({studio}:{studio:Studio}){
+ const {team,members,me,projects,go,issues}=studio;
+ const rows=team.tasks.filter(t=>t.assignee&&t.assignee!==me.id&&!t.contract.cancelled&&
+  (t.status!=='done'||t.awaitingLive)&&projects.some(p=>p.id===t.project));
+ if(!rows.length)return null;
+ const person=(id:string|null)=>members.find(m=>m.id===id)?.name??'Team';
+ return <div className="ui-block">
+  <details className="ui-fold" id="team-work"><summary>Aufgaben im Team <span>{rows.length}</span></summary>
+   {rows.sort((a,b)=>person(a.assignee).localeCompare(person(b.assignee))).map(t=>
+    <button className="ui-row" key={t.id} onClick={()=>go({page:'project',project:t.project,task:t.id})}>
+     <Face name={person(t.assignee)} size={32}/><span className="ui-row-text">
+      <small>{person(t.assignee)} · {projects.find(p=>p.id===t.project)?.title}</small>
+      <b>{t.title}</b><small>{issues[t.id]||taskState(t).label}</small>
+     </span>›
+    </button>)}
+  </details>
+ </div>;
+}
+
+export function Decision({studio,selected,select}:{studio:Studio;selected:string;select:(id:string)=>void}){
+ const {overview,go,projects}=studio;
  const titleOf=(id:string)=>projects.find(p=>p.id===id)?.title??'';
- const visible=team.tasks.filter(t=>titleOf(t.project));
- const {waiting,blocked}=inboxTasks(visible,me.id,overview?.rights??{},overview?.jobFailures,
-  new Set(overview?.working.flatMap(w=>w.task?[w.task]:[])));
- const decisions=overview?.decisions.filter(d=>titleOf(d.project))??[];
- const current=decisions.find(d=>d.card.id===selected);
- const taskRow=({task,text}:typeof waiting[number]):Entry=>({key:task.id,title:task.title,
-  detail:titleOf(task.project)+' · '+text,open:()=>go({page:'project',project:task.project,task:task.id})});
- const todo:Entry[]=decisions.map(({project,card})=>({key:card.id,title:card.title,
-  detail:titleOf(project)+' · '+(card.kind==='plan'?'Plan prüfen':card.kind==='hire'?'Einstellung prüfen':'Vorschlag prüfen'),
-  open:()=>{setError('');select(card.id);}}));
- todo.push(...waiting.map(taskRow));
- const problems=blocked.map(taskRow);
- for(const f of overview?.failures??[]){
-  if(!titleOf(f.project))continue;
-  const who=agentOf(studio,f.project,f.agent)?.name??'Agent';
-  problems.push({key:f.message+f.agent,title:who+' hat nicht geantwortet',
-   detail:titleOf(f.project)+' · '+when(f.created)+' · '+(failures[f.errorCode??'']??'Auftrag prüfen'),
-   open:()=>go({page:'project',project:f.project,task:f.task??'',chat:f.chat})});
- }
- const running=overview?.working.filter(w=>titleOf(w.project)).length??0;
- const summary=[todo.length&&plural(todo.length,'offener Schritt','offene Schritte'),problems.length&&problems.length+' blockiert',
-  running&&plural(running,'laufender Auftrag','laufende Aufträge')].filter(Boolean).join(' · ');
+ const current=overview?.decisions.find(d=>d.card.id===selected&&titleOf(d.project));
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>setError(''),[selected]);
  async function decide(decision:'accept'|'reject'){
   setBusy(true);setError('');
   try{
@@ -59,6 +89,44 @@ export function StartScreen({studio}:{studio:Studio}){
   }catch(e){setError((e as Error).message);await studio.reload();}
   finally{setBusy(false);}
  }
+ if(!current)return null;
+ return <Dialog title={titleOf(current.project)} onClose={()=>select('')}>
+   <ProposalCard p={current.card} busy={busy} onDecide={d=>void decide(d)}
+    nameOf={id=>agentOf(studio,current.project,id)?.name??'Team'} onOpenTask={task=>go({page:'project',project:current.project,task})}/>
+   {error&&<p role="alert">{error}</p>}
+  </Dialog>;
+}
+
+export function StartScreen({studio}:{studio:Studio}){
+ const {me,projects,team,go,overview}=studio;
+ const [creating,setCreating]=useState(false),[selected,select]=useState('');
+
+ const titleOf=(id:string)=>projects.find(p=>p.id===id)?.title??'';
+ const visible=team.tasks.filter(t=>titleOf(t.project));
+ const {waiting,blocked}=inboxTasks(visible,me.id,overview?.rights??{},studio.issues,studio.active);
+ const decisions=overview?.decisions.filter(d=>titleOf(d.project))??[];
+
+ const taskRow=({task,text}:typeof waiting[number]):Entry=>({key:task.id,title:task.title,
+  detail:titleOf(task.project)+' · '+text,open:()=>go({page:'project',project:task.project,task:task.id})});
+ const todo:Entry[]=decisions.map(({project,card})=>({key:card.id,title:card.title,
+  detail:titleOf(project)+' · '+(card.kind==='plan'?'Plan prüfen':card.kind==='hire'?'Einstellung prüfen':'Vorschlag prüfen'),
+  open:()=>select(card.id)}));
+ todo.push(...waiting.map(taskRow));
+ const problems=blocked.map(taskRow);
+ for(const f of overview?.failures??[]){
+  if(!titleOf(f.project)||f.task&&visible.some(t=>t.id===f.task))continue;
+  const who=agentOf(studio,f.project,f.agent)?.name??'Agent';
+  problems.push({key:f.message+f.agent,title:who+' hat nicht geantwortet',
+   detail:titleOf(f.project)+' · '+when(f.created)+' · '+(failures[f.errorCode??'']??'Auftrag prüfen'),
+   open:()=>go({page:'project',project:f.project,task:f.task??'',chat:f.chat})});
+ }
+ const rank=(id:string)=>blocked.some(b=>b.task.project===id)||overview?.failures.some(f=>f.project===id&&!f.task)?0
+  :decisions.some(d=>d.project===id)||waiting.some(w=>w.task.project===id)?1
+  :overview?.working.some(w=>w.project===id)?2:3;
+ const ordered=projects.map(p=>({p,rank:rank(p.id)})).sort((a,b)=>a.rank-b.rank);
+ const running=overview?.working.filter(w=>titleOf(w.project)).length??0;
+ const summary=[todo.length&&plural(todo.length,'offener Schritt','offene Schritte'),problems.length&&problems.length+' blockiert',
+  running&&plural(running,'laufender Auftrag','laufende Aufträge')].filter(Boolean).join(' · ');
  return <section className="ui-start">
   <StudioHeader studio={studio}/>
   <div className="ui-greeting"><h1>{greeting()}, {me.name.split(' ')[0]}.</h1>
@@ -72,6 +140,8 @@ export function StartScreen({studio}:{studio:Studio}){
     {running>0&&<Working studio={studio}/>}
    </div>}
    <div className="ui-zentrale-side">
+    <Changes studio={studio}/>
+    <TeamWork studio={studio}/>
     <div className="ui-block">
      <h2 className="ui-label">Projekte</h2>
      {overview&&projects.length===0&&<div className="ui-hello">
@@ -80,17 +150,13 @@ export function StartScreen({studio}:{studio:Studio}){
       <button className="ui-btn" onClick={()=>go({page:'archive'})}>Archiv öffnen</button>
      </div>}
      <div className="ui-project-grid">
-      {projects.map(p=><ProjectCard key={p.id} studio={studio} project={p}/>)}
+      {ordered.map(({p})=><ProjectCard key={p.id} studio={studio} project={p}/>)}
       {projects.length>0&&<button className="ui-row card add" onClick={()=>setCreating(true)}><Plus/><span className="ui-row-text"><b>Projekt anlegen</b><small>Name und Ziel, Herr Grau ist dabei.</small></span></button>}
      </div>
     </div>
    </div>
   </div>
-  {current&&<Dialog title={titleOf(current.project)} onClose={()=>select('')}>
-   <ProposalCard p={current.card} busy={busy} onDecide={d=>void decide(d)}
-    nameOf={id=>agentOf(studio,current.project,id)?.name??'Team'} onOpenTask={task=>go({page:'project',project:current.project,task})}/>
-   {error&&<p role="alert">{error}</p>}
-  </Dialog>}
+  <Decision studio={studio} selected={selected} select={select}/>
   {creating&&<NewProject studio={studio} onClose={()=>setCreating(false)}/>}
  </section>;
 }
@@ -121,13 +187,14 @@ function Working({studio}:{studio:Studio}){
 function ProjectCard({studio,project:p}:{studio:Studio;project:Project}){
  const {team,go,overview}=studio;
  const tasks=team.tasks.filter(t=>t.project===p.id&&!t.contract.cancelled&&(t.status!=='done'||t.awaitingLive));
+ const blocked=tasks.filter(t=>studio.issues[t.id]||t.contract.blocked).length;
  const pending=overview?.decisions.filter(d=>d.project===p.id).length??0;
  const agents=teamOrder(overview?.agents.filter(a=>a.project===p.id));
  const busy=new Set(overview?.working.filter(w=>w.project===p.id).map(w=>w.agent));
- return <button className="ui-row project card" onClick={()=>go({page:'project',project:p.id})}>
+ return <button className="ui-row project card" onClick={()=>go({page:'project',project:p.id,tab:'overview'})}>
   <span className="ui-tile" style={{background:tileColor(p.title)}}>{p.title.slice(0,2).toUpperCase()}</span>
   <span className="ui-row-text"><b>{p.title}</b><small className="ui-row-excerpt">{p.lastExcerpt||p.description||'Noch keine Nachricht'}</small>
-   <span className="ui-chips small">{tasks.length?<span className="ui-pill">{tasks.length} offen</span>:!pending&&<span className="ui-pill quiet">keine offenen Aufgaben</span>}{pending>0&&<span className="ui-pill approve">{plural(pending,'Vorschlag','Vorschläge')}</span>}</span>
+   <span className="ui-chips small">{blocked>0&&<span className="ui-pill ui-danger">{blocked} blockiert</span>}{tasks.length?<span className="ui-pill">{tasks.length} offen</span>:!pending&&<span className="ui-pill quiet">keine offenen Aufgaben</span>}{pending>0&&<span className="ui-pill approve">{plural(pending,'Vorschlag','Vorschläge')}</span>}</span>
    {agents.length>0&&<span className="ui-faces" aria-label={'Team: '+agents.map(a=>a.name).join(', ')}>{agents.slice(0,6).map(a=><Face key={a.id} agent={a} size={24} working={busy.has(a.id)}/>)}</span>}</span>
   <span className="ui-row-end">{p.lastMessage?<small>{when(p.lastMessage)}</small>:null}{(p.unread??0)>0&&<b className="ui-count" aria-label={p.unread+' ungelesen'}>{p.unread}</b>}</span>
  </button>;

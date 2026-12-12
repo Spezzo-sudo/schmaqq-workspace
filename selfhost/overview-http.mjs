@@ -27,6 +27,33 @@ export function limitsOf(value, at) {
  return {short, week, reached: !!value.reached, at};
 }
 
+// The activity feed contains only structured task milestones. Never pass through event bodies.
+function milestones(db,ids){
+ const changes=[];
+ const labels={integrated:'Übernommen','github-merge':'Übernommen',live:'Online bestätigt',
+  result:'Ergebnis eingereicht',submit:'Zur Prüfung eingereicht',reopen:'Wieder geöffnet'};
+ const rows=db.prepare(`SELECT e.value,t.title FROM workspace_meta e
+  JOIN tasks t ON t.id=json_extract(e.value,'$.task') AND t.project=json_extract(e.value,'$.project')
+  WHERE e.key LIKE 'team:v1:event:%' AND json_extract(e.value,'$.kind') IN
+   ('integrated','github-merge','live','result','submit','reopen','review','vote','status','block')
+  ORDER BY json_extract(e.value,'$.created') DESC,e.rowid DESC`);
+ for(const row of rows.iterate()){
+  const {id,actor,project,task,kind,created,body}=JSON.parse(row.value);
+  if(!ids.has(project))continue;
+  let label=labels[kind];
+  if(kind==='status'&&body.startsWith('Status: done ·'))label='Abgeschlossen';
+  if(kind==='block')label=body.startsWith('Blockierung geklärt')?'Blockierung gelöst':'Blockiert';
+  if(kind==='review'||kind==='vote'){
+   if(body.startsWith('Änderungen angefordert'))label='Änderungen gewünscht';
+   if(body==='Prüfstand freigegeben'||body.startsWith('Ergebnis freigegeben:'))label='Freigegeben';
+  }
+  if(!label)continue;
+  changes.push({id,actor,project,task,created,label,title:row.title});
+  if(changes.length===101)break;
+ }
+ return changes;
+}
+
 export function overviewFor(db, member, now = Date.now()) {
  const projects = db.prepare("SELECT p.id,p.title FROM projects p WHERE NOT EXISTS (SELECT 1 FROM workspace_meta m WHERE m.key='room:v1:project:'||p.id AND json_extract(m.value,'$.archived')=1)").all()
   .filter(p => !hiddenPractice(db, p.id, member.id) && can(db, member, p.id, 'view'));
@@ -77,6 +104,17 @@ export function overviewFor(db, member, now = Date.now()) {
   }
  }
 
+ // A later successful answer in the same conversation supersedes an old failure.
+ const unresolved=failures.filter(f=>{
+  if(!agents.some(a=>a.project===f.project&&a.id===f.agent))return false;
+  return !db.prepare(`SELECT 1 FROM agent_runs r
+   LEFT JOIN workspace_meta x ON x.key='room:v1:message:'||r.source_message
+   LEFT JOIN chat_private s ON s.message=r.source_message
+   WHERE r.owner=? AND r.project=? AND r.agent=? AND r.created>? AND r.status='completed'
+   AND json_extract(x.value,'$.topicTask') IS ? AND coalesce(s.peer,'')=? LIMIT 1`)
+   .get(member.id,f.project,f.agent,f.created,f.task??null,f.chat.slice(6));
+ });
+
  // Working right now: answers the person may see, and code runs.
  const lastStep = answers ? db.prepare('SELECT tool FROM agent_run_steps WHERE run=? ORDER BY seq DESC LIMIT 1') : null;
  const working = (answers ? db.prepare("SELECT r.id,r.owner,r.project,r.agent,r.status,r.created,r.claimed,r.source_message,json_extract(x.value,'$.topicTask') AS task FROM agent_runs r LEFT JOIN workspace_meta x ON x.key='room:v1:message:'||r.source_message WHERE r.status IN ('queued','running','cancelling') ORDER BY created").all() : [])
@@ -125,7 +163,7 @@ export function overviewFor(db, member, now = Date.now()) {
   limits = limitsOf(json(j.result)?.limits, j.at);
   if (limits) break;
  }
- return {rights, jobFailures, decisions, failures, projects: projects.map(p => p.id), agents, working: [...working, ...code], moved, week, usage, limits, at: now};
+ return {changes:milestones(db,ids),rights, jobFailures, decisions, failures:unresolved, projects: projects.map(p => p.id), agents, working: [...working, ...code], moved, week, usage, limits, at: now};
 }
 
 export function createOverviewRoute({db, user, now = Date.now}) {

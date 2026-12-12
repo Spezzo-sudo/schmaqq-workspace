@@ -2,6 +2,12 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 12.12.2026 – Mobile Projektübersicht
+
+- Der Einstieg über eine Projektkarte öffnet den Überblick. Ein neues Projekt beginnt im Chat. Direkte Links auf Aufgaben und Gespräche bleiben erhalten.
+- Der Balken zeigt die Verteilung der Aufgaben nach Zustand. Jede aktive oder erledigte Aufgabe zählt einmal. Abgebrochene Arbeiten fallen aus der Zählung.
+- Der Rückblick verwendet einen Zeitstempel im Browser je Konto. Eine Übernahme gilt für sich allein noch nicht als bestätigte Veröffentlichung.
+
 ## 12.12.2026 – Zentrale
 
 - Die persönliche Aufgabenliste folgt derselben Entscheidung wie „Bei dir“. Vorschläge verwenden die Entscheidungskarte des Gesprächs und die dort geltenden Rechte.

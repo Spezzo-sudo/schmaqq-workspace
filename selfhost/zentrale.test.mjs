@@ -154,3 +154,16 @@ test('undelivered private requests appear only for the sender after the grace pe
  assert.equal(own[0].chat,'agent:'+lead.id);
  assert.deepEqual((await get('/api/overview',markus.cookie)).data.failures,[]);
 });
+
+test('milestones keep completion and publication separate and do not expose event text or hidden projects',async t=>{
+ const {app,project,get,marco,zora}=await fixture(t);
+ const {teamEvent}=await import('./team-model.mjs');
+ const task=randomUUID();
+ app.db.prepare('INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?)').run(task,project,'Kontaktseite','','done','Normal',marco.id,1);
+ for(const kind of ['message','integrated','live'])teamEvent(app.db,{actor:marco.id,project,task,kind,body:'private fixture text'});
+ const read=async who=>(await get('/api/overview',who.cookie)).data.changes;
+ const changes=await read(marco);
+ assert.deepEqual(changes.map(e=>e.label),['Online bestätigt','Übernommen']);
+ assert.ok(!JSON.stringify(changes).includes('private fixture text'));
+ assert.deepEqual(await read(zora),[]);
+});

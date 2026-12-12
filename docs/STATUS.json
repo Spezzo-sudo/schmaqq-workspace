@@ -1,4 +1,9 @@
 {
+  "mobile_20261212": {
+    "state": "Entwicklungszweig. Gemeinsame Abnahme auf echten Geräten steht aus.",
+    "summary": "Überblick, Aufgabenstand, Ergebnisse, Entscheidungen, Team und Rückblick. Maximal 100 sichtbare Meilensteine je Rückblick. Zeitpunkt je Konto im Browser.",
+    "checks": "scripts/studio-ui-walkthrough.mjs, selfhost/task-next-step.test.mjs, selfhost/zentrale.test.mjs"
+  },
   "zentrale_20261212": {
     "state": "Entwicklungszweig. Freigabe und Livegang stehen aus. Ältere Einträge dokumentieren frühere Stände.",
     "summary": "Persönliche Aufgaben, Vorschläge, Blockaden und laufende Arbeit. Verbrauch und Woche unter Mein Konto. Fünf Agentenrollen.",

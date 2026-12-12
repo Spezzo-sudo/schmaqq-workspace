@@ -3,7 +3,7 @@ import type {Studio} from './app';
 import {api,newId,type Role} from './api';
 import {Face,photoOf} from './avatar';
 import {jobOf,taskState,teamOrder} from './model';
-import {projectTasks} from './project';
+import {openCount,projectTasks} from './project';
 import {ProfileDialog,RoleChoice,TeamExpand,peopleRole,peopleRoles,savePersonRoles,type PeopleRole} from './people';
 import {tileColor} from './start';
 import {Bar,Dialog,ErrorLine,Field,More,ScrollHint,Section} from './parts';
@@ -16,7 +16,7 @@ export function InfoScreen({studio}:{studio:Studio}){
  const [profile,setProfile]=useState(''),[menu,setMenu]=useState(false),[renaming,setRenaming]=useState(false),[error,setError]=useState('');
  if(!room)return null;
  const admin=roles?.mine.includes('admin')??false,tasks=projectTasks(studio),agents=teamOrder(room.agents);
- const open=tasks.filter(t=>t.status!=='done'),mine=open.filter(t=>t.assignee===studio.me.id),approve=open.filter(t=>taskState(t).tone==='approve');
+ const open=tasks.filter(t=>!t.contract.cancelled&&(t.status!=='done'||t.awaitingLive)),approve=open.filter(t=>taskState(t).tone==='approve');
  async function saveProject(changes:{title?:string;description?:string;archived?:boolean;scope?:string[]}){
   setError('');
   try{await api('/api/team',{action:'project',project:room!.project.id,revision:room!.meta.revision,title:room!.project.title,description:room!.project.description,archived:false,
@@ -24,7 +24,7 @@ export function InfoScreen({studio}:{studio:Studio}){
   catch(e){setError((e as Error).message);}
  }
  return <section className="ui-screen info">
-  <Bar onBack={()=>go({info:false})} title="Projektinfo" end={admin?<div className="ui-bar-menu">
+  <Bar onBack={()=>history.state?.studioBack?history.back():go({info:false},true)} title="Projektinfo" end={admin?<div className="ui-bar-menu">
    <button className="ui-icon" aria-label="Mehr" aria-expanded={menu} onClick={()=>setMenu(m=>!m)}><More/></button>
    {menu&&<div className="ui-popover"><button onClick={()=>{setMenu(false);setRenaming(true);}}>Umbenennen</button>
     <button onClick={()=>{setMenu(false);if(confirm('„'+room.project.title+'“ archivieren? Unter „Projekte und Archiv“ lässt es sich wiederherstellen.'))void saveProject({archived:true});}}>Archivieren</button></div>}
@@ -35,7 +35,7 @@ export function InfoScreen({studio}:{studio:Studio}){
   {room.showcase?.url&&<div className="ui-center"><a className="ui-btn primary" href={room.showcase.url} target="_blank" rel="noreferrer">Ansehen ›</a>{room.showcase.building&&<small className="ui-muted"> neue Fassung wird gebaut …</small>}</div>}
   <div className="ui-stats">
    <button onClick={()=>go({info:false,tab:'tasks'})}><b>{open.length}</b><small>Offen</small></button>
-   <button onClick={()=>go({info:false,tab:'tasks'})}><b>{mine.length}</b><small>Bei dir</small></button>
+   <button onClick={()=>go({info:false,tab:'tasks'})}><b>{openCount(studio)}</b><small>Bei dir</small></button>
    <button onClick={()=>go({info:false,tab:'tasks'})}><b>{approve.length}</b><small>Zum Freigeben</small></button>
   </div>
   <TeamSection key={room.project.id} studio={studio} admin={admin} onProfile={setProfile}/>

@@ -159,3 +159,16 @@ export function inboxTasks<T extends TaskSummaryInput & {project:string;id:strin
  }
  return {waiting,blocked};
 }
+
+/** One category per task. A pending publication still needs attention, even after integration. */
+export function projectProgress<T extends TaskSummaryInput & {id:string;agentRun?:unknown}>(tasks:T[],issues:Record<string,string>,active:Set<string>){
+ const done:T[]=[],blocked:T[]=[],working:T[]=[],open:T[]=[];
+ for(const t of tasks){
+  if(t.contract.cancelled)continue;
+  if(t.status==='done'&&!t.awaitingLive)done.push(t);
+  else if(t.contract.blocked||issues[t.id])blocked.push(t);
+  else if(t.agentRun||active.has(t.id)||!t.awaitingLive&&t.status==='doing')working.push(t);
+  else open.push(t);
+ }
+ return {done,blocked,working,open,total:done.length+blocked.length+working.length+open.length};
+}

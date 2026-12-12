@@ -72,8 +72,13 @@ export function runLine(run:Run,name:string,now:number,online=true,connected=tru
 }
 
 // ---- Tasks -----------------------------------------------------------------------------------------
-export function taskState(t:Pick<TeamTask,'status'|'completion'|'contract'>):{label:string;tone:'open'|'work'|'approve'|'done'}{
+export function taskState(t:Pick<TeamTask,'status'|'completion'|'contract'|'awaitingLive'>):{label:string;tone:'open'|'work'|'approve'|'done'}{
+ if(t.contract?.cancelled)return {label:'Abgebrochen',tone:'open'};
+ if(t.awaitingLive)return {label:'Online-Bestätigung fehlt',tone:'work'};
+ if(t.contract?.blocked)return {label:'Blockiert',tone:'open'};
  if(t.status==='done')return {label:'Erledigt',tone:'done'};
+ if(t.completion?.result?.state==='changes_requested')return {label:'Änderungen gewünscht',tone:'work'};
+ if(t.completion?.result?.state==='approved'&&!t.completion.result.integrated)return {label:'Freigegeben',tone:'done'};
  if(t.status==='review'||t.completion?.result&&!t.completion.result.integrated&&t.contract?.kind==='code')return {label:'Zum Freigeben',tone:'approve'};
  if(t.status==='doing')return {label:'In Arbeit',tone:'work'};
  return {label:'Offen',tone:'open'};

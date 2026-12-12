@@ -169,3 +169,11 @@ test('the inbox keeps every assigned task and respects approval rights and block
  assert.equal(inbox(true).waiting.length,19);
  assert.equal(inbox().blocked.length,1);
 });
+
+test('mobile progress counts tasks once and keeps outstanding online confirmations open',async()=>{
+ const {projectProgress}=await import('../studio/ui/next-step.ts');
+ const tasks=['done','todo','doing','todo','done','done'].map((status,i)=>({status,id:String(i),contract:{blocked:i===2?'Foto':'',cancelled:i===5},awaitingLive:i===4}));
+ const s=projectProgress(tasks,{},new Set(['2','3']));
+ assert.deepEqual([s.total,s.done.length,s.blocked.length,s.open.length,s.working.length],[5,1,1,2,1]);
+ assert.equal(s.open[1].id,'4');
+});
