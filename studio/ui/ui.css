@@ -299,7 +299,8 @@ a.ui-btn{text-decoration:none;color:var(--ink)}
  bottom:calc(58px + env(safe-area-inset-bottom) - var(--scroll-bottom-space));width:44px;margin-inline:auto 12px;pointer-events:none
 }
 .ui-start>.ui-scroll-hint button,.ui-overview>.ui-scroll-hint button{
- position:absolute;inset:0 auto auto 0;width:44px;height:44px;min-height:44px;pointer-events:auto
+ position:absolute;inset:0 auto auto 0;width:44px;height:44px;min-height:44px;pointer-events:auto;
+ background:color-mix(in srgb,var(--card) 90%,transparent)
 }
 @keyframes ui-scroll-cue{50%{transform:translateY(3px)}}
 @media(prefers-reduced-motion:reduce){.ui-brand.is-playing g,.ui-scroll-hint button{animation:none}}
