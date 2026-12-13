@@ -162,12 +162,15 @@ const TOOLS = Object.freeze({ ...BASE_TOOLS, 'agent.ask': {
   description: 'Ändert Code in der Arbeitskopie der Person für diese Code-Aufgabe (mit ihrer eigenen ChatGPT-Anmeldung, auf der Werkstatt des Projekts). Nichts wird geteilt oder zusammengeführt: die Person schaut die Änderung an und gibt sie zur Prüfung.',
   parameters: { type: 'object', properties: { instruction: text(4000, 1) }, required: ['instruction'], additionalProperties: false },
   guidance: 'Bittet die Person dich, in dieser Code-Aufgabe etwas zu ändern oder umzusetzen, rufe genau einmal studio_code_change mit '
-    + 'einer konkreten Anweisung auf (welche Dateien oder Ordner, was genau, welcher Test). Der Programmierer kennt nur Aufgabe, bisheriges Gespräch und deine Anweisung, nicht den Rest des Chats: Schreibe hinein, was bei einem früheren Versuch falsch war und was die Person jetzt anders haben will. Sage danach in einem Satz, was jetzt in ihrer Arbeitskopie '
-    + 'passiert und dass sie die Änderung unter „Anschauen“ prüft. Behaupte nie, die Änderung sei schon fertig oder live.',
+    + 'einer konkreten Anweisung auf (welche Dateien oder Ordner, was genau, welcher Test). Der Programmierer kennt nur Aufgabe, bisheriges Gespräch und deine Anweisung, nicht den Rest des Chats: Schreibe hinein, was bei einem früheren Versuch falsch war und was die Person jetzt anders haben will. '
+    + 'Antworte danach nur mit dem einen Satz „' + 'Ich setze das jetzt um.' + '“ und nichts sonst: Was herauskam, meldet Studio, sobald der Programmierlauf fertig ist. '
+    + 'Kündige nichts an, versprich kein Ergebnis und sag nicht, wer prüft.',
   args: z.object({ instruction: z.string().trim().min(1).max(4000) }).strict()
 } });
 const TOOL_IDS = Object.keys(TOOLS);
 /** What Studio says in a task when a code run failed for technical reasons: once, as Studio, never as the colleague. */
+/** A colleague's whole answer when it started a code run: neutral, no promise (13.12.2026). */
+export const CODING_LINE = 'Ich setze das jetzt um.';
 export const TECHNICAL_LINE = 'Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir; der Inhaber von Studio sieht es im Protokoll.';
 // What the lead may do when he reports back after a hand-over: read and propose, nothing else.
 const FOLLOW_UP_TOOLS = ['project.read_context', 'task.propose', 'plan.propose'];
@@ -629,7 +632,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       const task = topic ? db.prepare('SELECT * FROM tasks WHERE id=?').get(topic) : null;
       const queued = queueAgentCodeRun(db, { member, task, agent, run, instruction: args.instruction, now });
       result = { status: 'queued', job: queued.job, preparedCopy: queued.prepared,
-        note: (queued.prepared ? 'Eine Arbeitskopie wird angelegt, danach ' : 'In der Arbeitskopie ') + 'läuft die Änderung auf „' + (queued.device ?? 'der Werkstatt') + '“. Die Person schaut sie unter „Anschauen“ an und gibt sie zur Prüfung.' };
+        note: 'Der Programmierlauf ist gestartet. Antworte nur: „' + CODING_LINE + '“ Das Ergebnis meldet Studio im Gespräch der Aufgabe, sobald der Lauf fertig ist.' };
     } else if (request.tool === 'project.read_context') {
       const openTasks = listRoomTasks(db, run.project).tasks.slice(0, 20).map(t => ({ title: t.title, status: t.status }));
       result = { trust: 'untrusted-project-data', context: buildRoomContext(db, run.project).text, openTasks };
@@ -1016,7 +1019,11 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       messageId = randomUUID();
       // Whatever the model writes, everyone sees which addresses it read (a query string cannot leave unnoticed).
       const read = webUrls(run.id);
-      const body = read.length ? request.output + '\n\nGelesene Webseiten:\n' + read.map(url => '- ' + url).join('\n') : request.output;
+      // No announcing before results (13.12.2026): an answer that started a code run says only that; what came out is
+      // the code report, once the run is done. The model cannot promise a result that does not exist yet.
+      const coding = store.steps(run.id).some(step => step.tool === 'code.change');
+      const said = coding ? CODING_LINE : request.output;
+      const body = read.length ? said + '\n\nGelesene Webseiten:\n' + read.map(url => '- ' + url).join('\n') : said;
       db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(messageId, run.project, owner, body, now);
       inheritScope(db, run.source_message, messageId); // the answer lands where the question was asked
       if (published) store.updateProposal(published.id, { status: 'pending', message: messageId, updated: now });
@@ -1029,7 +1036,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         ...(read.length ? { webRead: read } : {})
       };
       db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('room:v1:message:' + messageId, JSON.stringify(meta));
-      if (topic) holdResult(run, agent, owner, topic, request.output, messageId, now);
+      if (topic && !coding) holdResult(run, agent, owner, topic, request.output, messageId, now);
     }
 
     const status = cancelled ? 'cancelled' : success ? 'completed' : 'failed';

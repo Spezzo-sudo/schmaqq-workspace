@@ -15,7 +15,7 @@ test('a run is one honest line: waiting, working with its last real step, failed
  assert.equal(unconnected.text,'Otto wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).');assert.equal(unconnected.connect,true);
  assert.equal(runLine({...base,status:'queued'},'Otto',0,false,true).connect,undefined);
  const working=runLine({...base,status:'running',started:0,steps:[{tool:'code.change',at:1}]},'Otto',65000);
- assert.deepEqual([working.tone,working.text,working.stop],['work','Otto ändert den Code · 1 min 5 s',true]);
+ assert.deepEqual([working.tone,working.text,working.stop],['work','Otto programmiert · 1 min 5 s',true]);
  assert.equal(runLine({...base,status:'running',started:0,steps:[{tool:'web.read',at:1}]},'Eule',3000).text,'Eule liest eine Webseite · 3 s');
  // The address is shown while she reads (security review, 09.12.2026).
  assert.equal(runLine({...base,status:'running',started:0,steps:[{tool:'web.read',at:1,url:'https://example.com/preise?x=1'}]},'Eule',3000).text,'Eule liest example.com/preise?x=1 · 3 s');

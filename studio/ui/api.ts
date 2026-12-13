@@ -57,7 +57,7 @@ export type Resource={team?:boolean;device:string;owner:string;ownerName:string;
  development?:{id:string;readiness?:{ready:boolean;missing:string;probe:{state:'ok'|'running'|'failed';error?:string}|null}}[]};
 export type CodeUsage={runs:number;reported:number;input:number;cached:number;output:number;reasoning:number};
 export type TaskDetail={task:TeamTask;usage?:CodeUsage|null;thread:Message[];reviews:{id:string;owner:string;ownerName:string;created:number;commit:string;state:string;dropped?:string[];mergeWait?:{reason:string}|null}[];
- activeJobs:{id:string;action:string;status:string;ownerName:string;behind?:string}[];lastFailure:{id:string;action:string;owner:string;ownerName:string;text:string;detail:string;interrupted:boolean;technical?:boolean;agent?:string}|null;
+ activeJobs:{id:string;action:string;status:string;ownerName:string;behind?:string;agentName?:string|null}[];lastFailure:{id:string;action:string;owner:string;ownerName:string;text:string;detail:string;interrupted:boolean;technical?:boolean;agent?:string}|null;
  workspaces:{id:string;owner:string;changed?:boolean;behind?:number}[];
  /** Code tasks, checklist "Bereit zum Bauen" (server-checked): each item for me, and the first open one (null when ready). */
  coding?:{setup:'code'|'workplace'|'signin'|null;code?:boolean;workplace?:boolean;signin?:boolean}|null};

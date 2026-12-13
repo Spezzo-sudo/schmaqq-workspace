@@ -10,6 +10,8 @@ export type TaskStepInput={
  cancelled:boolean;blocked:string;ready:boolean;requiresReview:boolean;
  /** Running work for this task, e.g. 'submit' while the change is tested and shared. */
  activeJob?:string;
+ /** A colleague's code run is the running work: "<Name> programmiert …". */
+ activeAgent?:string;
  /** The task's job waits behind this person's work on a shared server. */
  activeBehind?:string;
  /** `automatic`: Studio takes an approved change over by itself (GitHub); otherwise the author does it. */
@@ -45,6 +47,7 @@ function nextStep(t:TaskStepInput):TaskStep{
  if(t.awaitingLive)return {text:'Übernommen, aber noch nicht online.'+(t.liveHow?' So geht ihr online: '+t.liveHow:' Stellt sie online und bestätigt es dann hier.'),action:'live',label:'Ist jetzt online'};
  if(t.status==='done')return t.own?{text:'Erledigt.',action:'reopen',label:'Wieder öffnen'}:{text:'Erledigt.'};
  if(t.activeJob&&t.activeBehind)return {waiting:true,text:'Der Server arbeitet gerade an einer Aufgabe von '+t.activeBehind+' beschäftigt. Dieser Schritt ist als Nächstes dran.'};
+ if(t.activeJob&&t.activeAgent&&(t.activeJob==='codex'||t.activeJob==='prepare'))return {waiting:true,text:t.activeAgent+' programmiert … Was herauskommt, steht danach im Gespräch.'};
  if(t.activeJob)return {waiting:true,text:t.activeJob==='submit'?'Die Änderung wird getestet und zur Freigabe gegeben. Das dauert ein paar Minuten.'
   :t.activeJob==='integrate'?'Die freigegebene Änderung wird übernommen. Das dauert einen Moment.'
   :'Der Server arbeitet gerade an dieser Aufgabe.'};

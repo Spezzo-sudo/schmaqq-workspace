@@ -38,7 +38,7 @@ export function TaskScreen({studio}:{studio:Studio}){
  const ownRun=studio.runs.runs.find(r=>runActive(r)&&room.messages.find(m=>m.id===r.message)?.topicTask===task.id);
  const busyId=ownRun?.agent??task.agentRun?.agent,agentBusy=busyId?team.find(a=>a.id===busyId)?.name??'Ein Agent':undefined;
  const step=taskNextStep({kind:contract.kind,status:task.status,own,assigned:!!task.assignee,person,cancelled:contract.cancelled,blocked:contract.blocked,
-  ready:task.completion.ready,requiresReview:contract.kind==='code'||contract.requiresReview,activeJob:busy||detail.activeJobs[0]?.action,activeBehind:detail.activeJobs[0]?.behind,
+  ready:task.completion.ready,requiresReview:contract.kind==='code'||contract.requiresReview,activeJob:busy||detail.activeJobs[0]?.action,activeBehind:detail.activeJobs[0]?.behind,activeAgent:busy?undefined:detail.activeJobs.find(j=>j.agentName)?.agentName??undefined,
   result:result?{shared:result.shared,state:result.state,integrated:result.integrated,stale,mine:result.owner===me.id,automatic:result.workflow==='pull-request',dropped:review?.dropped}:null,
   hasCopy:!!myCopy,hasWorkshop:!!server||!!myCopy,hasChange:myCopy?.changed,behind:myCopy?.behind,
   failure:busy?null:detail.lastFailure?{action:detail.lastFailure.action,text:detail.lastFailure.text,detail:detail.lastFailure.detail,mine:detail.lastFailure.owner===me.id,interrupted:detail.lastFailure.interrupted,technical:detail.lastFailure.technical,agent:detail.lastFailure.agent}
