@@ -5,7 +5,7 @@ import { can, requirePermission } from './project-roles.mjs';
 import { agentsFor, buildRoomContext, listRoomTasks, insertRoomTask } from './room-http.mjs';
 import { unansweredRequests, agentRunStore, ensureAgentRunSchema } from './agent-run-store.mjs';
 import { ensureChatSchema, inheritScope, isShared, privateScope } from './chat-scope.mjs';
-import { codeInstruction, codeReadiness, codeRunBlocker, queueAgentCodeRun, technicalFailure } from './agent-code.mjs';
+import { codeInstruction, codeReadiness, codeRunBlocker, plainReport, queueAgentCodeRun, technicalFailure } from './agent-code.mjs';
 import { readWebPage, WEB_URL_LIMITS } from './web-read.mjs';
 import { latestGeneralResult, storeMetadata, taskContract } from './team-model.mjs';
 import { MODEL_ID, catalogEffort, readCatalog, writeCatalog } from './model-catalog.mjs';
@@ -803,12 +803,14 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       && !state.stopped && used < state.limit && store.activeRuns(job.owner).length < QUEUE_LIMIT
       ? agentsFor(db, job.project).find(a => a.id !== agent.id && canReview(a)) : null;
     let body;
+    // People read the run's words in plain language; the full text stays with the job (13.12.2026).
+    const plain = plainReport(said);
     if (job.status === 'completed' && files.length) {
-      body = 'Fertig mit „' + task.title + '“.' + (said ? '\n\n' + said : '')
+      body = 'Fertig mit „' + task.title + '“.' + (plain ? '\n\n' + plain : '')
         + '\n\nGeändert: ' + files.slice(0, 8).join(', ') + (files.length > 8 ? ` und ${files.length - 8} weitere` : '')
         + (reviewer ? '\n\n@' + reviewer.name + ' bitte prüf die Änderung.' : '\n\nDu siehst sie unter „Prüfen“ und gibst sie frei.');
     } else if (job.status === 'completed') {
-      body = 'Ich habe nichts geändert.' + (said ? '\n\n' + said : '');
+      body = 'Ich habe nichts geändert.' + (plain ? '\n\n' + plain : '');
     } else {
       body = 'Abgebrochen. Was schon geändert war, bleibt erhalten.';
     }

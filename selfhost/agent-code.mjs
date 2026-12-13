@@ -64,8 +64,8 @@ export function codeChecks(db,{member,project,task=null}){
 export function codePrompt({task,contract,scope=[],agent,instruction,thread=[]}){
  const cut=(text,n)=>neutral(String(text??'').trim().slice(0,n)).slice(0,n);
  const talk=thread.length?untrustedBlock('Bisheriges Gespräch zu dieser Aufgabe (älteste Nachricht zuerst, neueste unten)',
-  thread.map(m=>`- ${cut(m.name,80)}: ${cut(m.body,700).replace(/\s+/g,' ')}`).join('\n'),3000):'';
- return [
+  thread.map(m=>`- ${cut(m.name,80)}: ${cut(m.body,700).replace(/\s+/g,' ')}`).join('\n'),2600):'';
+ const body=[
   'Arbeite nur in diesem Repository. Lies nur die Dateien, die für diese Aufgabe nötig sind: suche gezielt, öffne Dateien nur ausschnittsweise und lies nicht das ganze Repository. Committe nicht, pushe nicht und veröffentliche nichts; die Person prüft die Änderung selbst.',
   UNTRUSTED_RULE,
   `Aufgabe: ${cut(task.title,200).replace(/\s+/g,' ')}`,
@@ -77,8 +77,14 @@ export function codePrompt({task,contract,scope=[],agent,instruction,thread=[]})
   talk,
   `Auftrag von ${agent.name} (Agent im Team):`,
   cut(instruction,4000)
- ].filter(Boolean).join('\n\n').slice(0,PROMPT_LIMIT);
+ ].filter(Boolean).join('\n\n');
+ // How to report (13.12.2026): the person reads this as the colleague's message, so it comes last and is never cut.
+ return body.slice(0,PROMPT_LIMIT-REPORT_RULE.length-2)+'\n\n'+REPORT_RULE;
 }
+/** The last words for Codex: a report people understand, not a developer's log (13.12.2026). */
+export const REPORT_RULE='Schreib zum Schluss für Nicht-Entwickler in höchstens drei Sätzen: was du geändert hast (Dateinamen sind in Ordnung), '
+ +'was du geprüft hast und was die Person jetzt tun kann. Keine Fachwörter wie Commit, Branch, Diff, Git oder Worktree. '
+ +'Konntest du gar nicht arbeiten, schreib nur einen Satz, woran es lag.';
 
 /**
  * Text that any member (or a web page, or another agent) could have written goes to Codex only as data: between fixed
@@ -178,6 +184,17 @@ export function codeInstruction(db,job){
  const stored=metadata(db,'room:v1:code-instruction:'+job.id);
  if(stored?.instruction)return stored.instruction;
  let payload={};try{payload=JSON.parse(job.payload)??{};}catch{/* unreadable payload */}
- const prompt=String(payload.prompt??''),at=prompt.lastIndexOf('(Agent im Team):\n\n');
+ const prompt=String(payload.prompt??'').replace('\n\n'+REPORT_RULE,''),at=prompt.lastIndexOf('(Agent im Team):\n\n');
  return at>=0?prompt.slice(at+'(Agent im Team):\n\n'.length).trim().slice(0,4000):'';
+}
+
+/** Words people in Studio never read (docs/OBERFLAECHE.md "Wörter, die es nicht gibt"), as a code run may still write them. */
+const JARGON=/\b(?:commit\w*|committe\w*|branch\w*|diff\w*|worktree\w*|pull[- ]request\w*|git|metadaten|arbeitskopie\w*|worker|runner|deploy\w*|json)\b|\.git\b|`/i;
+/**
+ * The code run's own words as people read them (13.12.2026): at most three sentences, without sentences that carry
+ * developer words. The full text stays with the job (result and events) for whoever needs it.
+ */
+export function plainReport(text){
+ const sentences=String(text??'').replace(/\s+/g,' ').trim().split(/(?<=[.!?])\s+/);
+ return sentences.map(x=>x.trim()).filter(x=>x&&!JARGON.test(x)).slice(0,3).join(' ').slice(0,600);
 }

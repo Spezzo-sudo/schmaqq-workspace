@@ -118,6 +118,10 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
 - Darunter **das Gespräch** inklusive Agent ↔ Agent, Kette mit Zähler, Stopp, Weitermachen.
   Antwortet ein Kollege auf eine Aufgabe, die ihm ein Agent gegeben hat, ist seine Antwort das Ergebnis der Aufgabe; sie steht dann auf „Zum Freigeben“ bzw. „Fertig – bitte abschliessen“. Im Projektchat steht dazu nur eine kurze Zeile.
   Hat Herr Grau die Arbeit übergeben (er hat gefragt, oder du hast seinen Vorschlag oder Plan angenommen), meldet er sich, wenn sie fertig ist (Antwort des Kollegen; bei Code nach der Prüfung, ohne Prüfer nach Ottos Meldung), **einmal von selbst** im Gespräch zurück: höchstens drei Sätze, was herauskam und was jetzt ansteht, einen nächsten Schritt höchstens als Vorschlag. Auftragszeile: „Herr Grau meldet sich zurück“. Er zählt als ein Schritt der Kette und zahlt mit deinem Zugang; nicht nach Stopp, nicht an der Grenze, nicht nach einem gestoppten Lauf, nie zweimal.
+  Ist Ottos Programmierlauf fertig, meldet er sich im Gespräch (Stand 13.12.2026): „Fertig mit „<Titel>“.“, dann höchstens
+  drei einfache Sätze (was er geändert hat, was er geprüft hat, was du jetzt tun kannst; ohne Fachwörter), „Geändert:
+  <Dateien>“ und „@Frau Kern bitte prüf die Änderung.“ bzw. ohne Prüfung „Du siehst sie unter „Prüfen“ und gibst sie frei.“
+  Sätze mit Fachwörtern lässt Studio weg; der ganze Text bleibt beim Lauf.
   Scheitert das Programmieren aus technischen Gründen, schreibt **Studio selbst** (nicht der Kollege) eine Zeile ins
   Gespräch: „Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir; der Inhaber von Studio
   sieht es im Protokoll.“ Nur der Inhaber von Studio kann darunter „Einzelheiten“ aufklappen (die Meldung des Programms,
