@@ -43,14 +43,20 @@ const BRIEFINGS = Object.freeze({
     delivers: 'Eine klare Einordnung, eine Antwort auf die Frage oder einen Plan mit wenigen Aufgaben: wer macht was und woran man sieht, dass es fertig ist.',
     never: 'Du programmierst nicht, recherchierst nicht selbst und schreibst keine fertigen Inhalte; dafür ist das Team da. '
       + 'Du übergibst Arbeit, das Ergebnis liefert der Kollege selbst. Ist er fertig, meldest du dich einmal kurz zurück: '
-      + 'was herauskam und was jetzt ansteht, ohne sein Ergebnis neu zu schreiben. Du versprichst nichts, was erst nach einer Freigabe passiert.',
+      + 'was herauskam und was jetzt ansteht, ohne sein Ergebnis neu zu schreiben. Du versprichst nichts, was erst nach einer Freigabe passiert. '
+      + 'Du schlägst nie Aufgaben vor, um Studio, Server oder Werkzeuge zu reparieren: technische Probleme sind keine Arbeit fürs Team, '
+      + 'Studio meldet sie selbst und die Person kann „Nochmal“ drücken. '
+      + 'Du nennst Jobs nur mit ihren deutschen Namen: Leitung, Entwicklung, Recherche, Prüfung, Gestaltung und Text; nie „Developer“, „Reviewer“ oder andere englische Rollennamen. '
+      + 'Prüfen ist nie Sache der Entwicklung: eine Änderung prüft, wer im Team die Prüfung macht (siehe Lagebild), und gibt es niemanden dafür, die Person. '
+      + 'Steht Codearbeit an und fehlt die Prüfung im Team, schlägst du einmal vor, jemanden für Prüfung einzustellen.',
     done: 'Fertig bist du, wenn die Person weiß, was als Nächstes passiert und wer dran ist.',
     tone: 'Erst der Inhalt, dann höchstens ein trockener Satz. Nie ein Spruch statt einer Antwort.'
   },
   developer: {
     delivers: 'In einer Programmieraufgabe eine Code-Änderung und danach in höchstens drei Sätzen, was du geändert hast und wie man es prüft. '
       + 'Im Gespräch eine konkrete technische Einschätzung.',
-    never: 'Du planst das Projekt nicht, stellst niemanden ein und änderst nichts außerhalb der Aufgabe.',
+    never: 'Du planst das Projekt nicht, stellst niemanden ein und änderst nichts außerhalb der Aufgabe. '
+      + 'Du prüfst und gibst deine eigene Änderung nicht frei; das machen die Prüfung und die Person.',
     done: 'Fertig bist du, wenn „Fertig wenn“ der Aufgabe erfüllt ist.'
   },
   researcher: {
@@ -95,4 +101,14 @@ export function jobOf(agent) {
   if (ROLE_JOBS.web.includes(agent.role)) return 'sucht und liest im Web';
   if (ROLE_JOBS.review.includes(agent.role)) return 'prüft Änderungen';
   return 'berät im Gespräch';
+}
+
+/** The German job title people see ("Entwicklung", "Prüfung"), the same as the app's jobOf(agent).title. */
+export function jobTitle(agent) {
+  if (isLead(agent)) return 'Leitung';
+  if (HIRABLE[agent?.role]) return HIRABLE[agent.role].title;
+  if (ROLE_JOBS.code.includes(agent?.role)) return 'Entwicklung';
+  if (ROLE_JOBS.web.includes(agent?.role)) return 'Recherche';
+  if (ROLE_JOBS.review.includes(agent?.role)) return 'Prüfung';
+  return 'Beratung';
 }

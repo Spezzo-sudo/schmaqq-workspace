@@ -5,11 +5,12 @@ import { can, requirePermission } from './project-roles.mjs';
 import { agentsFor, buildRoomContext, listRoomTasks, insertRoomTask } from './room-http.mjs';
 import { unansweredRequests, agentRunStore, ensureAgentRunSchema } from './agent-run-store.mjs';
 import { ensureChatSchema, inheritScope, isShared, privateScope } from './chat-scope.mjs';
-import { codeReadiness, codeRunBlocker, queueAgentCodeRun } from './agent-code.mjs';
+import { codeInstruction, codeReadiness, codeRunBlocker, codeFailure, plainReport, queueAgentCodeRun } from './agent-code.mjs';
 import { readWebPage, WEB_URL_LIMITS } from './web-read.mjs';
 import { latestGeneralResult, storeMetadata, taskContract } from './team-model.mjs';
 import { MODEL_ID, catalogEffort, readCatalog, writeCatalog } from './model-catalog.mjs';
-import { briefingOf, canCode, canLead, canResearch, canReview, HIRABLE, jobKey, jobOf, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
+import { briefingOf, canCode, canLead, canResearch, canReview, HIRABLE, jobKey, jobTitle, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
+import { changedFiles, latestCodeJob, situation, technicalCodeFailure } from './lagebild.mjs';
 
 // Agent runs: a person asks an agent of the project, and the worker bound to THAT person produces the
 // answer. Agents belong to the project; whoever asks pays with their own AI access, for the whole run.
@@ -57,7 +58,8 @@ const BASE_TOOLS = Object.freeze({
       + 'Ein Vorschlag nur als Text erscheint nicht als Freigabekarte. Schreibe danach nur einen kurzen Satz dazu, '
       + 'warum du genau das vorschlägst. Der Vorschlag steht als Karte direkt unter deiner Antwort und die Person '
       + 'entscheidet dort; sage deshalb nichts darüber, ob die Aufgabe schon angelegt ist oder noch nicht. '
-      + 'Bist du die Projektleitung, nenne in „who“ das Teammitglied, das die Aufgabe übernehmen soll: Es legt los, sobald die Person annimmt.',
+      + 'Bist du die Projektleitung, nenne in „who“ das Teammitglied, das die Aufgabe übernehmen soll: Es legt los, sobald die Person annimmt. '
+      + 'Sag nicht, dass es sein Ergebnis selbst prüft: prüfen tut die Prüfung im Team oder die Person. Nenne Jobs nur deutsch (Entwicklung, Prüfung …).',
     args: z.object({
       title: z.string().trim().min(1).max(160),
       description: z.string().trim().max(2000).default(''),
@@ -161,11 +163,18 @@ const TOOLS = Object.freeze({ ...BASE_TOOLS, 'agent.ask': {
   description: 'Ändert Code in der Arbeitskopie der Person für diese Code-Aufgabe (mit ihrer eigenen ChatGPT-Anmeldung, auf der Werkstatt des Projekts). Nichts wird geteilt oder zusammengeführt: die Person schaut die Änderung an und gibt sie zur Prüfung.',
   parameters: { type: 'object', properties: { instruction: text(4000, 1) }, required: ['instruction'], additionalProperties: false },
   guidance: 'Bittet die Person dich, in dieser Code-Aufgabe etwas zu ändern oder umzusetzen, rufe genau einmal studio_code_change mit '
-    + 'einer konkreten Anweisung auf (welche Dateien oder Ordner, was genau, welcher Test). Der Programmierer kennt nur Aufgabe, bisheriges Gespräch und deine Anweisung, nicht den Rest des Chats: Schreibe hinein, was bei einem früheren Versuch falsch war und was die Person jetzt anders haben will. Sage danach in einem Satz, was jetzt in ihrer Arbeitskopie '
-    + 'passiert und dass sie die Änderung unter „Anschauen“ prüft. Behaupte nie, die Änderung sei schon fertig oder live.',
+    + 'einer konkreten Anweisung auf (welche Dateien oder Ordner, was genau, welcher Test). Der Programmierer kennt nur Aufgabe, bisheriges Gespräch und deine Anweisung, nicht den Rest des Chats: Schreibe hinein, was bei einem früheren Versuch falsch war und was die Person jetzt anders haben will. '
+    + 'Antworte danach nur mit dem einen Satz „' + 'Ich setze das jetzt um.' + '“ und nichts sonst: Was herauskam, meldet Studio, sobald der Programmierlauf fertig ist. '
+    + 'Kündige nichts an, versprich kein Ergebnis und sag nicht, wer prüft.',
   args: z.object({ instruction: z.string().trim().min(1).max(4000) }).strict()
 } });
 const TOOL_IDS = Object.keys(TOOLS);
+/** What Studio says in a task when a code run failed for technical reasons: once, as Studio, never as the colleague. */
+/** A colleague's whole answer when it started a code run: neutral, no promise (13.12.2026). */
+export const CODING_LINE = 'Ich setze das jetzt um.';
+/** The person's ChatGPT sign-in for coding ran out during a run: something she can fix, so it says how (review, 13.12.2026). */
+export const AUTH_LINE = 'Deine ChatGPT-Anmeldung fürs Programmieren ist abgelaufen. Bitte neu verbinden (Mein Konto → KI-Zugänge), dann „Nochmal“.';
+export const TECHNICAL_LINE = 'Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir; der Inhaber von Studio sieht es im Protokoll.';
 // What the lead may do when he reports back after a hand-over: read and propose, nothing else.
 const FOLLOW_UP_TOOLS = ['project.read_context', 'task.propose', 'plan.propose'];
 
@@ -192,7 +201,7 @@ const chainRequest = z.object({ run: id, action: z.enum(['stop', 'continue']) })
 const WORKER_ROUTES = ['claim', 'heartbeat', 'tool', 'finish', 'login'];
 // '/api/hermes-worker/' is the path the first pilot worker was installed with; it stays as an alias.
 const WORKER_PREFIXES = ['/api/agent-worker/', '/api/hermes-worker/'];
-const MEMBER_ROUTES = ['/api/chat-connection', '/api/model-catalog', '/api/agent-runs', '/api/agent-runs/cancel', '/api/agent-proposals/decide', '/api/agent-chains'];
+const MEMBER_ROUTES = ['/api/chat-connection', '/api/model-catalog', '/api/agent-runs', '/api/agent-runs/cancel', '/api/agent-proposals/decide', '/api/agent-chains', '/api/agent-code/retry'];
 const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 // A reverse proxy or tunnel on this machine also connects from loopback. These headers give it away.
 const PROXY_HEADERS = ['x-forwarded-for', 'x-real-ip', 'forwarded', 'cf-connecting-ip', 'cf-ray'];
@@ -476,7 +485,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const where = scope ? "s.kind='agent' AND s.member=? AND s.peer=?"
       : topic ? "s.message IS NULL AND json_extract(x.value,'$.topicTask')=?" : 's.message IS NULL';
     const rows = db.prepare(`
-      SELECT m.body, n.name, json_extract(x.value,'$.senderAgent') AS senderAgent
+      SELECT m.body, n.name, json_extract(x.value,'$.senderAgent') AS senderAgent, json_extract(x.value,'$.kind') AS kind
       FROM messages m JOIN members n ON n.id=m.author
       LEFT JOIN chat_private s ON s.message=m.id
       LEFT JOIN workspace_meta x ON x.key='room:v1:message:'||m.id
@@ -486,7 +495,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const agents = new Map(agentsFor(db, run.project).map(a => [a.id, a.name]));
     return rows.reverse().map(row => ({
       from: row.senderAgent === run.agent ? 'agent' : 'person',
-      name: row.senderAgent ? agents.get(row.senderAgent) ?? 'Agent' : row.name,
+      // Studio's own line (a technical failure) is Studio's, not the person's.
+      name: row.senderAgent ? agents.get(row.senderAgent) ?? 'Agent' : row.kind === 'system' ? 'Studio' : row.name,
       body: row.body.slice(0, topic && !scope ? 1500 : 600)
     }));
   }
@@ -526,6 +536,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       const topic = taskTopic(run.project, source.id);
       const toolPolicy = policyFor(member, agent, run.project, run, topic);
       const marked = markedHistory(run, source);
+      const team = agentsFor(db, run.project).filter(a => a.active !== false);
       store.updateRun(run.id, {
         status: 'running', lease_hash: digest(leaseToken), claimed: now, heartbeat: now, updated: now,
         tool_policy: toolPolicy.allowed
@@ -542,9 +553,12 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         ...(chainOf(run.id).followUp ? { followUp: true } : {}),
         // A developer asked by another agent in a code task: he answers, the person starts the change with one click.
         ...(codeWaitsForPerson(member, agent, run, topic, toolPolicy) ? { codeWaits: true } : {}),
-        team: agentsFor(db, run.project).filter(a => a.active !== false).map(a => ({ name: a.name, role: a.role, lead: a.lead === true, job: jobOf(a) })).slice(0, 20),
+        team: team.map(a => ({ name: a.name, lead: a.lead === true, job: jobTitle(a) })).slice(0, 20),
+        // The Lagebild (13.12.2026): mission, how the team works, who is who, where the task stands, what this agent does now.
+        situation: situation(db, { project: db.prepare('SELECT title,description FROM projects WHERE id=?').get(run.project),
+          task: topic ? db.prepare('SELECT * FROM tasks WHERE id=?').get(topic) : null, agent, team, followUp: chainOf(run.id).followUp === true }),
         profile: {
-          name: agent.name, role: agent.role, purpose: agent.purpose,
+          name: agent.name, role: agent.role, job: jobTitle(agent), purpose: agent.purpose,
           personality: agent.personality, responsibility: agent.responsibility,
           briefing: briefingOf(agent), rules: TEAM_RULES
         },
@@ -621,7 +635,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       const task = topic ? db.prepare('SELECT * FROM tasks WHERE id=?').get(topic) : null;
       const queued = queueAgentCodeRun(db, { member, task, agent, run, instruction: args.instruction, now });
       result = { status: 'queued', job: queued.job, preparedCopy: queued.prepared,
-        note: (queued.prepared ? 'Eine Arbeitskopie wird angelegt, danach ' : 'In der Arbeitskopie ') + 'läuft die Änderung auf „' + (queued.device ?? 'der Werkstatt') + '“. Die Person schaut sie unter „Anschauen“ an und gibt sie zur Prüfung.' };
+        note: 'Der Programmierlauf ist gestartet. Antworte nur: „' + CODING_LINE + '“ Das Ergebnis meldet Studio im Gespräch der Aufgabe, sobald der Lauf fertig ist.' };
     } else if (request.tool === 'project.read_context') {
       const openTasks = listRoomTasks(db, run.project).tasks.slice(0, 20).map(t => ({ title: t.title, status: t.status }));
       result = { trust: 'untrusted-project-data', context: buildRoomContext(db, run.project).text, openTasks };
@@ -770,25 +784,44 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const run = payload.agent?.run && store.run(payload.agent.run), agent = run && activeAgent(job.project, payload.agent.id);
     const task = payload.worktree && db.prepare('SELECT t.* FROM tasks t JOIN workspaces w ON w.task=t.id WHERE w.job=?').get(payload.worktree);
     if (!run || !agent || !task) return null;
-    const files = String(result.status ?? '').split('\n').map(line => line.slice(3).trim()).filter(Boolean);
+    const files = changedFiles(result);
     const said = String(result.output ?? '').trim().slice(0, 1500);
     const { root, depth } = chainOf(run.id), state = chainState(root);
+    // A technical failure is Studio's, not the colleague's (13.12.2026): one line from Studio in the task, the raw words
+    // only for the owner of Studio; nobody is asked to review, the lead does not report back, the task stays as it is.
+    // The task's "Jetzt" offers "Nochmal" (the same order for the same colleague).
+    // Judged from what the runner and the job recorded, never from the model's words (review, 13.12.2026).
+    const events = db.prepare('SELECT type,text FROM job_events WHERE job=? ORDER BY seq').all(job.id);
+    const failure = codeFailure({ status: job.status, error: result.error, files, events });
+    if (failure) {
+      const detail = String(result.error ?? '').trim() || said || (job.status === 'interrupted' ? 'Der Lauf wurde unterbrochen.' : '');
+      const seen = events.filter(e => e.type === 'error' || e.type === 'command').map(e => e.text).join('\n').slice(-1500);
+      metaPut('room:v1:code-failed:' + job.id, { task: task.id, agent: agent.id, run: run.id, kind: failure, detail: [detail, seen].filter(Boolean).join('\n\n').slice(0, 3000), at: now });
+      const line = randomUUID();
+      db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(line, job.project, job.owner, failure === 'auth' ? AUTH_LINE : TECHNICAL_LINE, now);
+      db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('room:v1:message:' + line, JSON.stringify({
+        kind: 'system', origin: 'studio', replyTo: null, topicTask: task.id, codeJob: job.id, runId: run.id, chain: root
+      }));
+      return { owner: job.owner, project: job.project, wake: false };
+    }
     const used = chainRuns(root).filter(r => !['failed', 'cancelled'].includes(r.status)).length;
     const member = memberRow(job.owner);
     const reviewer = job.status === 'completed' && files.length && member && can(db, member, job.project, 'develop')
       && !state.stopped && used < state.limit && store.activeRuns(job.owner).length < QUEUE_LIMIT
       ? agentsFor(db, job.project).find(a => a.id !== agent.id && canReview(a)) : null;
     let body;
+    // People read the run's words in plain language; the full text stays with the job (13.12.2026).
+    const plain = plainReport(said);
     if (job.status === 'completed' && files.length) {
-      body = 'Fertig mit „' + task.title + '“.' + (said ? '\n\n' + said : '')
+      body = 'Fertig mit „' + task.title + '“.' + (plain ? '\n\n' + plain : '')
         + '\n\nGeändert: ' + files.slice(0, 8).join(', ') + (files.length > 8 ? ` und ${files.length - 8} weitere` : '')
         + (reviewer ? '\n\n@' + reviewer.name + ' bitte prüf die Änderung.' : '\n\nDu siehst sie unter „Prüfen“ und gibst sie frei.');
     } else if (job.status === 'completed') {
-      body = 'Ich habe nichts geändert.' + (said ? '\n\n' + said : '');
-    } else if (job.status === 'cancelled') {
-      body = 'Abgebrochen. Was schon geändert war, bleibt in der Arbeitskopie.';
+      // A run that ended normally without a change: its reason or question is the colleague's answer, never dropped.
+      const reason = plainReport(said, { keepReason: true });
+      body = 'Ich habe nichts geändert.' + (reason ? '\n\n' + reason : '');
     } else {
-      body = 'Das hat nicht geklappt: ' + String(result.error ?? 'Der Lauf wurde unterbrochen.').trim().slice(0, 400);
+      body = 'Abgebrochen. Was schon geändert war, bleibt erhalten.';
     }
     const messageId = randomUUID();
     db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(messageId, job.project, job.owner, body, now);
@@ -819,6 +852,26 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       runMoved(done.owner, done.project);
       if (done.wake) waiting.get(done.owner)?.();
     }
+  }
+
+  /**
+   * "Nochmal" after a technical failure: the same order for the same colleague, in the same copy, paid by the same
+   * person. Only the person whose code run it was; only while that failed run is the task's latest code run.
+   */
+  function retryCode(member, request, now) {
+    const task = db.prepare('SELECT * FROM tasks WHERE id=?').get(request.task);
+    if (!task) throw fail(404, 'Diese Aufgabe gibt es nicht.');
+    requirePermission(db, member, task.project, 'develop');
+    const job = latestCodeJob(db, task.id);
+    if (!job || job.owner !== member.id || !technicalCodeFailure(db, job)) throw fail(409, 'Hier gibt es gerade nichts zu wiederholen.');
+    let payload = {};
+    try { payload = JSON.parse(job.payload) ?? {}; } catch { /* unreadable payload */ }
+    const agent = payload.agent?.id && activeAgent(task.project, payload.agent.id), run = payload.agent?.run && store.run(payload.agent.run);
+    if (!agent || !run) throw fail(409, 'Wer das programmieren sollte, ist nicht mehr im Team. Beauftrage jemanden im Gespräch.');
+    const instruction = codeInstruction(db, job);
+    if (!instruction) throw fail(409, 'Der Auftrag ist nicht mehr lesbar. Beauftrage jemanden im Gespräch.');
+    const queued = queueAgentCodeRun(db, { member, task, agent, run, instruction, now });
+    return { ok: true, job: queued.job, agent: agent.name, project: task.project };
   }
 
   /** A → B inside a task: B's question is posted in the task conversation and queued for the same person (who pays). */
@@ -936,9 +989,10 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     // In a code task a developer's work ends with his reported code run (then the reviewer's verdict), not with his answer.
     // A code run the person stopped ends there.
     if (taskContract(db, task).kind === 'code' && canCode(activeAgent(project, last.agent)) && chainOf(last.id).review !== true) {
-      const code = db.prepare(`SELECT j.status FROM jobs j JOIN workspace_meta m ON m.key='room:v1:code-reported:'||j.id
+      const code = db.prepare(`SELECT j.id, j.status FROM jobs j JOIN workspace_meta m ON m.key='room:v1:code-reported:'||j.id
         WHERE j.action='codex' AND json_extract(j.payload,'$.agent.run')=? ORDER BY j.created DESC LIMIT 1`).get(last.id);
-      if (!code || code.status === 'cancelled') return null;
+      // A technical failure is not work to report on: Studio said so in the task, the person can press "Nochmal".
+      if (!code || code.status === 'cancelled' || technicalCodeFailure(db, code)) return null;
     }
     if (!db.prepare('SELECT 1 FROM messages WHERE id=? AND channel=? AND author=?').get(sourceMessage, project, owner)) return null;
     metaPut(key, { at: now });
@@ -976,7 +1030,11 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       messageId = randomUUID();
       // Whatever the model writes, everyone sees which addresses it read (a query string cannot leave unnoticed).
       const read = webUrls(run.id);
-      const body = read.length ? request.output + '\n\nGelesene Webseiten:\n' + read.map(url => '- ' + url).join('\n') : request.output;
+      // No announcing before results (13.12.2026): an answer that started a code run says only that; what came out is
+      // the code report, once the run is done. The model cannot promise a result that does not exist yet.
+      const coding = store.steps(run.id).some(step => step.tool === 'code.change');
+      const said = coding ? CODING_LINE : request.output;
+      const body = read.length ? said + '\n\nGelesene Webseiten:\n' + read.map(url => '- ' + url).join('\n') : said;
       db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(messageId, run.project, owner, body, now);
       inheritScope(db, run.source_message, messageId); // the answer lands where the question was asked
       if (published) store.updateProposal(published.id, { status: 'pending', message: messageId, updated: now });
@@ -989,7 +1047,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         ...(read.length ? { webRead: read } : {})
       };
       db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('room:v1:message:' + messageId, JSON.stringify(meta));
-      if (topic) holdResult(run, agent, owner, topic, request.output, messageId, now);
+      if (topic && !coding) holdResult(run, agent, owner, topic, request.output, messageId, now);
     }
 
     const status = cancelled ? 'cancelled' : success ? 'completed' : 'failed';
@@ -1261,6 +1319,13 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       send(steered);
       runMoved(member.id, store.run(body.run).project);
       if (steered.followed) waiting.get(member.id)?.(); // the held-back report-back starts right away
+      return;
+    }
+    if (route === '/api/agent-code/retry') {
+      const body = parse(z.object({ task: id }).strict(), await readJSON(req, 1024));
+      const outcome = transaction(db, () => retryCode(member, body, now));
+      send(outcome);
+      live?.publish({ type: 'room', project: outcome.project });
       return;
     }
     if (route === '/api/agent-runs/cancel') {

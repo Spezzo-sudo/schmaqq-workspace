@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {resolveDevice} from './placement.mjs';
 import {activeJobInCopy} from './job-lifecycle.mjs';
 import {accountState} from './codex-account.mjs';
-import {taskContract,metadata} from './team-model.mjs';
+import {taskContract,metadata,storeMetadata} from './team-model.mjs';
 import {can} from './project-roles.mjs';
 import {canCode} from './agent-roles.mjs';
 
@@ -64,8 +64,8 @@ export function codeChecks(db,{member,project,task=null}){
 export function codePrompt({task,contract,scope=[],agent,instruction,thread=[]}){
  const cut=(text,n)=>neutral(String(text??'').trim().slice(0,n)).slice(0,n);
  const talk=thread.length?untrustedBlock('Bisheriges Gespräch zu dieser Aufgabe (älteste Nachricht zuerst, neueste unten)',
-  thread.map(m=>`- ${cut(m.name,80)}: ${cut(m.body,700).replace(/\s+/g,' ')}`).join('\n'),3000):'';
- return [
+  thread.map(m=>`- ${cut(m.name,80)}: ${cut(m.body,700).replace(/\s+/g,' ')}`).join('\n'),2600):'';
+ const body=[
   'Arbeite nur in diesem Repository. Lies nur die Dateien, die für diese Aufgabe nötig sind: suche gezielt, öffne Dateien nur ausschnittsweise und lies nicht das ganze Repository. Committe nicht, pushe nicht und veröffentliche nichts; die Person prüft die Änderung selbst.',
   UNTRUSTED_RULE,
   `Aufgabe: ${cut(task.title,200).replace(/\s+/g,' ')}`,
@@ -77,8 +77,14 @@ export function codePrompt({task,contract,scope=[],agent,instruction,thread=[]})
   talk,
   `Auftrag von ${agent.name} (Agent im Team):`,
   cut(instruction,4000)
- ].filter(Boolean).join('\n\n').slice(0,PROMPT_LIMIT);
+ ].filter(Boolean).join('\n\n');
+ // How to report (13.12.2026): the person reads this as the colleague's message, so it comes last and is never cut.
+ return body.slice(0,PROMPT_LIMIT-REPORT_RULE.length-2)+'\n\n'+REPORT_RULE;
 }
+/** The last words for Codex: a report people understand, not a developer's log (13.12.2026). */
+export const REPORT_RULE='Schreib zum Schluss für Nicht-Entwickler in höchstens drei Sätzen: was du geändert hast (Dateinamen sind in Ordnung), '
+ +'was du geprüft hast und was die Person jetzt tun kann. Keine Fachwörter wie Commit, Branch, Diff, Git oder Worktree. '
+ +'Konntest du gar nicht arbeiten, schreib nur einen Satz, woran es lag.';
 
 /**
  * Text that any member (or a web page, or another agent) could have written goes to Codex only as data: between fixed
@@ -116,11 +122,11 @@ function codexChoice(db,agent){
 
 /** What was said in the task so far, oldest first: people and colleagues, as the task's conversation shows it. */
 export function taskThread(db,task,limit=8){
- const rows=db.prepare(`SELECT m.body,m.author,json_extract(x.value,'$.senderAgent') AS agent FROM messages m
+ const rows=db.prepare(`SELECT m.body,m.author,json_extract(x.value,'$.senderAgent') AS agent,json_extract(x.value,'$.kind') AS kind FROM messages m
   JOIN workspace_meta x ON x.key='room:v1:message:'||m.id WHERE m.channel=? AND json_extract(x.value,'$.topicTask')=?
   ORDER BY m.created DESC,m.rowid DESC LIMIT ?`).all(task.project,task.id,limit).reverse();
  return rows.map(r=>({
-  name:r.agent?(metadata(db,'room:v1:agent:'+task.project+':'+r.agent,{})?.name??'Agent'):(db.prepare('SELECT name FROM members WHERE id=?').get(r.author)?.name??'Person'),
+  name:r.agent?(metadata(db,'room:v1:agent:'+task.project+':'+r.agent,{})?.name??'Agent'):r.kind==='system'?'Studio':(db.prepare('SELECT name FROM members WHERE id=?').get(r.author)?.name??'Person'),
   body:r.body
  }));
 }
@@ -136,7 +142,7 @@ export function queueAgentCodeRun(db,{member,task,agent,run,instruction,now=Date
  const copy=db.prepare("SELECT w.job,j.device FROM workspaces w JOIN jobs j ON j.id=w.job WHERE w.task=? AND w.archived=0 AND j.owner=? AND j.action='prepare' AND j.status IN ('queued','running','completed') ORDER BY j.created DESC LIMIT 1").get(task.id,member.id);
  const placed=resolveDevice(db,{member,project:task.project,device:'auto',...(copy?{worktree:copy.job}:{})});
  if(placed.kind==='server'&&!signedIn(db,member))throw fail(409,'Für Programmierläufe muss die Person zuerst unter „Mein Konto → Anmeldung für Programmierläufe“ ihr ChatGPT verbinden.');
- if(copy&&activeJobInCopy(db,copy.job))throw fail(409,'In der Arbeitskopie läuft gerade schon etwas. Bitte warten.');
+ if(copy&&activeJobInCopy(db,copy.job))throw fail(409,'An dieser Aufgabe läuft gerade schon etwas. Bitte warten.');
  const project=metadata(db,'room:v1:project:'+task.project,{}),contract=taskContract(db,task);
  const placement={mode:placed.mode,kind:placed.kind,reason:placed.reason};
  let worktree=copy?.job;
@@ -155,6 +161,58 @@ export function queueAgentCodeRun(db,{member,task,agent,run,instruction,now=Date
   // The thinking level only as the catalog offers it for that model (security review, 09.12.2026).
   ...codexChoice(db,agent)};
  db.prepare('INSERT INTO jobs(id,owner,device,project,action,payload,status,created) VALUES(?,?,?,?,?,?,?,?)').run(job,member.id,placed.device,task.project,'codex',JSON.stringify(payload),'queued',now+1);
+ // The colleague's own order, so "Nochmal" after a technical failure repeats exactly it (13.12.2026).
+ storeMetadata(db,'room:v1:code-instruction:'+job,{instruction:String(instruction).slice(0,4000),agent:agent.id,run:run.id});
  if(task.status==='review')db.prepare("UPDATE tasks SET status='doing' WHERE id=?").run(task.id);
  return {job,worktree,prepared:!copy,device:placed.name};
+}
+
+/**
+ * Why a finished code run failed, from what the runner and the job recorded, never from the model's prose (review,
+ * 13.12.2026): null (it worked or simply ended), 'auth' (the person's ChatGPT sign-in for coding is missing or expired)
+ * or 'technical' (Studio's problem). Signals: the job failed or was cut off; or it changed nothing and its events show
+ * Codex itself failing (an "error" event) or a command that could not be executed at all. A run that changed files is
+ * real work, whatever it says; a run that ended normally with a question or an explanation is the colleague's answer.
+ */
+export const AUTH_SIGNS=/\b40[13]\b[^\n]{0,200}(?:auth\.openai\.com|chatgpt\.com)|(?:auth\.openai\.com|chatgpt\.com)[^\n]{0,200}\b40[13]\b|\bunauthori[sz]ed\b|\b(?:access |refresh |auth )?token (?:has )?(?:expired|invalid|revoked)\b|\blog ?in (?:required|expired|again)\b|\bplease (?:re-?)?log ?in\b|\bre-?login\b|\bnot (?:signed|logged) in\b|Anmeldung (?:für Programmierläufe|abgelaufen|verbinden)|mit deinem ChatGPT-Konto anmelden/i;
+export const EXEC_SIGNS=/host executable was not found|failed to spawn|spawn \S+ ENOENT|No such file or directory \(os error \d+\)|exec(?:ution)? failed|fatal: not a git repository|fatal: [^\n]*\.git\b|exit (?:code|status):? 128\b|sandbox (?:error|denied|failed)|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|could not resolve host/i;
+export function codeFailure({status,error='',files=[],events=[]}){
+ if(status==='cancelled')return null;
+ const recorded=events.filter(e=>e&&(e.type==='error'||e.type==='command'&&/\n(?:failed|declined)\b/.test(String(e.text??''))));
+ const signals=[String(error??''),...events.filter(e=>e?.type==='error').map(e=>String(e.text??''))].join('\n');
+ if(status==='failed'||status==='interrupted')return AUTH_SIGNS.test(signals)?'auth':'technical';
+ if(status!=='completed'||files.length)return null;
+ if(events.some(e=>e?.type==='error'))return AUTH_SIGNS.test(signals)?'auth':'technical';
+ return recorded.some(e=>EXEC_SIGNS.test(String(e.text??'')))?'technical':null;
+}
+/** True for both kinds of failure: nobody reviews, the lead does not report back. */
+export const technicalFailure=run=>codeFailure(run)!==null;
+/** The order of the colleague for a code run: stored when queued; for older runs read from the handover package. */
+export function codeInstruction(db,job){
+ const stored=metadata(db,'room:v1:code-instruction:'+job.id);
+ if(stored?.instruction)return stored.instruction;
+ let payload={};try{payload=JSON.parse(job.payload)??{};}catch{/* unreadable payload */}
+ const prompt=String(payload.prompt??'').replace('\n\n'+REPORT_RULE,''),at=prompt.lastIndexOf('(Agent im Team):\n\n');
+ return at>=0?prompt.slice(at+'(Agent im Team):\n\n'.length).trim().slice(0,4000):'';
+}
+
+/** Words people in Studio never read (docs/OBERFLAECHE.md "Wörter, die es nicht gibt"), exactly these words: "Differenz"
+ * or "Branche" are fine (review, 13.12.2026). Each with a plain word for the rare case it has to stay. */
+const SOFT=[[/\.git\b/gi,'Versionsverwaltung'],[/\bgit-metadaten\b/gi,'Verwaltungsdaten'],[/\bpull[- ]requests?\b/gi,'Freigabe-Anfrage'],
+ [/\b(?:commits?|committe[tn]?|committed)\b/gi,'Speicherstand'],[/\bbranch(?:es)?\b/gi,'Stand'],[/\bdiffs?\b/gi,'Änderung'],
+ [/\bworktrees?\b/gi,'Kopie'],[/\barbeitskopien?\b/gi,'Kopie'],[/\bgit\b/gi,'Versionsverwaltung'],[/\bmetadaten\b/gi,'Verwaltungsdaten'],
+ [/\b(?:worker|runner)s?\b/gi,'Server'],[/\bdeploy(?:s|ment|ed)?\b/gi,'Veröffentlichung'],[/\bjson\b/gi,'Datei']];
+const hasJargon=text=>SOFT.some(([word])=>{word.lastIndex=0;return word.test(text);});
+const soften=text=>SOFT.reduce((t,[word,plain])=>t.replace(word,plain),text);
+/**
+ * The code run's own words as people read them (13.12.2026): at most three sentences, sentences with developer words
+ * left out (file names in backticks keep their names). If that would leave nothing, or `keepReason` (a run that changed
+ * nothing: its reason must never get lost), the first sentences stay with those words softened. The full text stays
+ * with the job (result and events).
+ */
+export function plainReport(text,{keepReason=false}={}){
+ const sentences=String(text??'').replace(/`([^`]*)`/g,'$1').replace(/`/g,'').replace(/\s+/g,' ').trim().split(/(?<=[.!?])\s+/).map(x=>x.trim()).filter(Boolean);
+ const plain=sentences.filter(x=>!hasJargon(x)).slice(0,3);
+ const kept=keepReason&&plain.length<Math.min(sentences.length,3)||!plain.length?sentences.slice(0,keepReason?3:2).map(soften):plain;
+ return kept.join(' ').slice(0,600);
 }

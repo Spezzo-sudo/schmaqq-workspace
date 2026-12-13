@@ -83,7 +83,9 @@ export function taskThread(db,taskId,viewer){
  return rows.map(m=>{const meta=readMeta(db,key('message',m.id))??{};
   return {id:m.id,author:m.author,authorName:names.get(m.author)??'Mitglied',body:m.body,created:m.created,kind:meta.kind??'human',origin:meta.origin??'human',
    senderAgent:meta.senderAgent??null,recipient:meta.recipient??null,recipientKind:meta.recipientKind??null,replyTo:meta.replyTo??null,source:m.id===source,
-   proposalCard:proposalCard(db,meta.proposal,m,viewer)};});
+   proposalCard:proposalCard(db,meta.proposal,m,viewer),
+   // Studio's own line about a technical failure: the raw words only for the owner of Studio, folded (13.12.2026).
+   ...(meta.kind==='system'&&meta.codeJob&&viewer?.role==='owner'?{detail:readMeta(db,key('code-failed',meta.codeJob))?.detail??''}:{})};});
 }
 function requireProject(db,project){const row=db.prepare('SELECT * FROM projects WHERE id=?').get(project);if(!row)throw fail(404,'Dieser Projektraum existiert nicht.');return row;}
 function requireSource(db,project,source,viewer){if(!source)return null;const row=db.prepare('SELECT * FROM messages WHERE id=? AND channel=?').get(source,project);if(!row||(viewer&&!mayRead(db,row.id,viewer)))throw fail(400,'Die Nachricht gehört nicht zu diesem Raum.');return row;}
@@ -143,7 +145,8 @@ export function buildRoomContext(db,project,taskId){
   taskBlock
  ].filter(Boolean).join('\n\n');
  const rest=[
-  agents.length?'PROJEKT-AGENTEN IM TEAM\n'+agents.map(a=>`- ${a.name} (${a.role}, Modell ${a.model}): ${a.purpose.slice(0,180)}`).join('\n'):'',
+  // Who is who by German job title, never role ids or model names (13.12.2026).
+  agents.length?'TEAM\n'+agents.map(a=>`- ${a.name} – ${jobTitle(a)}${a.purpose?': '+a.purpose.slice(0,180):''}`).join('\n'):'',
   notes.length?'GÜLTIGES PROJEKTWISSEN UND ENTSCHEIDUNGEN\n'+notes.map(n=>`- ${n.title}: ${n.body.slice(0,350)}`).join('\n'):'',
   messages.length?'LETZTE RAUMNACHRICHTEN\n'+messages.map(m=>`${m.name}: ${m.body.slice(0,250)}`).join('\n'):'',
   comments.length?'AUFGABENGESPRÄCH\n'+comments.map(c=>`${c.name}: ${c.body.slice(0,250)}`).join('\n'):''
@@ -270,7 +273,7 @@ const actions=z.discriminatedUnion('action',[
 import {requirePermission,startRoles,can,rolesOf} from './project-roles.mjs';
 import {isRemoved} from './team-access.mjs';
 import {hiddenPractice,practiceOwner} from './practice.mjs';
-import {HIRABLE,jobKey,TEAM_LIMIT} from './agent-roles.mjs';
+import {HIRABLE,jobKey,jobTitle,TEAM_LIMIT} from './agent-roles.mjs';
 import {showcaseOf} from './showcase.mjs';
 export function createRoomRoute({db,user,readJSON,parse,now=Date.now,live=null,previewOrigin=''}){
  ensureChatSchema(db);

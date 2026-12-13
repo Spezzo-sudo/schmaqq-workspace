@@ -64,7 +64,7 @@ Darunter der Zustand des KI-Zugangs (bereit / nicht erreichbar).
   dann in der Aufgabe beauftragen“ (bzw. „Erst ChatGPT verbinden …“ / „Erst muss der Arbeitsplatz bereit sein …“) · „<Titel>: wartet auf jemanden“.
   Studio startet niemanden später von selbst; der Einrichtungsschritt und „Otto beauftragen“ stehen im Kasten „Jetzt“ der Aufgabe,
   und zwar nur für die Person, die die Aufgabe jetzt vergeben darf (Entwicklerrolle, Aufgabe offen oder ihre eigene).
-- **Auftragszeile** unter einer Nachricht an einen Agenten: „Otto fängt gleich an“ · „Otto wartet (Platz 3)“ · „Otto liest den Projektstand · 12 s“ (Stopp) · „Herr Grau meldet sich zurück“ (seine Rückmeldung, wenn übergebene Arbeit fertig ist) · „Otto hat nicht geantwortet. <Grund>“ (Nochmal). Ist dein ChatGPT für Gespräche nicht verbunden: „Otto wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).“ mit „Zu „KI-Zugänge““; ist es verbunden, aber gerade nicht erreichbar: „Otto wartet, der KI-Zugang ist gerade nicht erreichbar“. Kam der Auftrag nie beim Agenten an (Verbindung weg, Seite zu früh geschlossen): „Otto hat nicht geantwortet. Der Auftrag ist nicht angekommen.“ mit „Nochmal“; das schickt dieselbe Nachricht erneut, keine zweite. Direkt nach dem Senden steht in diesem Fall über der Eingabe „Nachricht gesendet, aber Otto hat den Auftrag nicht bekommen: <Grund>“.
+- **Auftragszeile** unter einer Nachricht an einen Agenten: „Otto fängt gleich an“ · „Otto wartet (Platz 3)“ · „Otto liest den Projektstand · 12 s“ bzw. „Otto programmiert · 12 s“ (Stopp) · „Herr Grau meldet sich zurück“ (seine Rückmeldung, wenn übergebene Arbeit fertig ist) · „Otto hat nicht geantwortet. <Grund>“ (Nochmal). Ist dein ChatGPT für Gespräche nicht verbunden: „Otto wartet: Verbinde zuerst dein ChatGPT (Mein Konto → KI-Zugänge).“ mit „Zu „KI-Zugänge““; ist es verbunden, aber gerade nicht erreichbar: „Otto wartet, der KI-Zugang ist gerade nicht erreichbar“. Kam der Auftrag nie beim Agenten an (Verbindung weg, Seite zu früh geschlossen): „Otto hat nicht geantwortet. Der Auftrag ist nicht angekommen.“ mit „Nochmal“; das schickt dieselbe Nachricht erneut, keine zweite. Direkt nach dem Senden steht in diesem Fall über der Eingabe „Nachricht gesendet, aber Otto hat den Auftrag nicht bekommen: <Grund>“.
 - **Antworten**: Unter jeder Nachricht eines Agenten im Projektchat und in der Aufgabe steht „Antworten“. Über der Eingabe steht dann „Antwort an <Name>“ (mit Schließen); der Agent antwortet, ohne dass @ nötig ist. Zeilen von Aufgaben im Projektchat haben das nicht, dort öffnet man die Aufgabe.
 - **Lange drücken** auf eine Nachricht: Markieren → „Agent fragen“; Kopieren.
 - **Aufgaben**: alle Karten als Liste in fünf Gruppen: Blockiert · Bei dir (du bist dran: freigeben, übernehmen, deine Aufgabe) · Offen (niemand hat sie, kein Agent arbeitet daran) · Im Team (jemand anderes hat sie oder ein Agent arbeitet daran) · Erledigt. Ein Agent steht nur an einer Aufgabe, solange er daran arbeitet. Knopf „+ Aufgabe“ (Titel, Fertig wenn, Art: Code oder Sonstiges).
@@ -84,7 +84,9 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
 ### Karte (Aufgabe) mit eigenem Gespräch
 - Kopf: Titel, Status (Offen · In Arbeit · Zum Freigeben · Erledigt), Zuständig.
 - **Ein Kasten „Jetzt“** mit genau einem nächsten Schritt in Klartext und höchstens einem Knopf:
-  - Agent arbeitet: „Otto arbeitet daran.“ (Stopp an der Kette). Ist Otto schon beauftragt (sein Auftrag wartet oder läuft),
+  - Agent arbeitet: „Otto arbeitet daran.“ (Stopp an der Kette). Läuft Ottos Programmierlauf: „Otto programmiert … Was
+    herauskommt, steht danach im Gespräch.“ (Stand 13.12.2026). Im Gespräch steht von Otto bis dahin nur „Ich setze das
+    jetzt um.“; er kündigt nichts an. Was herauskam, ist seine Meldung, wenn der Lauf fertig ist. Ist Otto schon beauftragt (sein Auftrag wartet oder läuft),
     steht „Otto ist beauftragt und meldet sich im Gespräch.“ und kein zweites „Otto beauftragen“. Mit der Übergabe steht die Aufgabe auf „In Arbeit“.
   - Hat Herr Grau jemanden vorgesehen, sagt der Kasten es: „Otto ist dafür vorgesehen.“ Ein Entwickler startet erst, wenn er
     wirklich Code ändern kann; bis dahin steht hier die Checkliste „Bereit zum Bauen“ (siehe unten), danach „Otto beauftragen“.
@@ -108,10 +110,26 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
     für den ersten offenen Punkt: „GitHub einrichten“ bzw. „Projektinfo“ (führt zur Projektinfo) oder „Mit ChatGPT
     verbinden“ direkt im Kasten. Arbeitet der Arbeitsplatz auf deinem eigenen PC, ist ChatGPT dort nicht nötig und zählt
     als ✓. Alles ✓: „Otto beauftragen“. Was fehlt, prüft der Server.
+  - Programmieren aus technischen Gründen gescheitert (Stand 13.12.2026; das Programm startete nicht, der Server hatte
+    keinen Zugriff o. Ä.): „Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir. „Nochmal“
+    gibt Lukas denselben Auftrag noch einmal.“ mit **„Nochmal“** (derselbe Auftrag, derselbe Kollege). Die anderen im
+    Projekt lesen nur „Bei Marco hat das Programmieren aus technischen Gründen nicht geklappt.“ Die Aufgabe bleibt, wie sie war.
+  - ChatGPT-Anmeldung fürs Programmieren abgelaufen: „Deine ChatGPT-Anmeldung fürs Programmieren ist abgelaufen. Bitte neu
+    verbinden (Mein Konto → KI-Zugänge), dann „Nochmal“.“ mit **„Nochmal“**; dieselbe Zeile schreibt Studio ins Gespräch.
   - Sonstige Aufgabe: „Erledigt“.
 - Darunter **das Gespräch** inklusive Agent ↔ Agent, Kette mit Zähler, Stopp, Weitermachen.
   Antwortet ein Kollege auf eine Aufgabe, die ihm ein Agent gegeben hat, ist seine Antwort das Ergebnis der Aufgabe; sie steht dann auf „Zum Freigeben“ bzw. „Fertig – bitte abschliessen“. Im Projektchat steht dazu nur eine kurze Zeile.
   Hat Herr Grau die Arbeit übergeben (er hat gefragt, oder du hast seinen Vorschlag oder Plan angenommen), meldet er sich, wenn sie fertig ist (Antwort des Kollegen; bei Code nach der Prüfung, ohne Prüfer nach Ottos Meldung), **einmal von selbst** im Gespräch zurück: höchstens drei Sätze, was herauskam und was jetzt ansteht, einen nächsten Schritt höchstens als Vorschlag. Auftragszeile: „Herr Grau meldet sich zurück“. Er zählt als ein Schritt der Kette und zahlt mit deinem Zugang; nicht nach Stopp, nicht an der Grenze, nicht nach einem gestoppten Lauf, nie zweimal.
+  Ist Ottos Programmierlauf fertig, meldet er sich im Gespräch (Stand 13.12.2026): „Fertig mit „<Titel>“.“, dann höchstens
+  drei einfache Sätze (was er geändert hat, was er geprüft hat, was du jetzt tun kannst; ohne Fachwörter), „Geändert:
+  <Dateien>“ und „@Frau Kern bitte prüf die Änderung.“ bzw. ohne Prüfung „Du siehst sie unter „Prüfen“ und gibst sie frei.“
+  Sätze mit Fachwörtern lässt Studio weg; der ganze Text bleibt beim Lauf.
+  Scheitert das Programmieren aus technischen Gründen, schreibt **Studio selbst** (nicht der Kollege) eine Zeile ins
+  Gespräch: „Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir; der Inhaber von Studio
+  sieht es im Protokoll.“ Nur der Inhaber von Studio kann darunter „Einzelheiten“ aufklappen (die Meldung des Programms,
+  wörtlich; auch Fehlertext und Fehler- und Befehlszeilen des Laufs sehen nur er und die Person, die ihn gestartet hat). Endet ein Lauf
+  ohne Änderung mit einer Rückfrage oder Erklärung, ist das Lukas' Antwort („Ich habe nichts geändert.“ und sein Grund),
+  kein Fehler. Nach einem technischen Fehler prüft niemand, und Herr Grau meldet sich nicht zurück: ein technischer Fehler ist keine Arbeit fürs Team.
 - Hat die Entwicklung schon gearbeitet, steht unter dem Kasten eine leise Zeile **Verbrauch** („Verbrauch der Entwicklung (3 Aufträge): 120 Tsd. neu gelesen · 80 Tsd. aus dem Zwischenspeicher · 4 Tsd. geschrieben“). Die Zahlen meldet Codex pro Lauf; Studio addiert sie pro Aufgabe. Ohne Meldung steht keine Zeile.
 - „Worum es geht“ (Beschreibung, Fertig wenn) eingeklappt oben.
 - ⋯ : Bearbeiten (Titel, Beschreibung, Fertig wenn), Wieder öffnen, Löschen (nur Ersteller/Admin).

@@ -110,6 +110,12 @@ function Bubble({m,me,place,agent,to,photo,canTalk,marking,onMark,onOpenTask,onD
   {m.card.tasks.slice(0,6).map((t,i)=><button key={t} className="ui-chip" onClick={()=>onOpenTask(t)}>{m.card!.titles[i]??'Aufgabe'} ›</button>)}
   {m.card.notes?.map((n,i)=><small key={i} className="ui-muted ui-card-note">{n}</small>)}
  </div>;
+ // Studio's own line (a technical failure): not a person's message, not a colleague's; the raw words folded, for the owner.
+ if(m.kind==='system')return <div className="ui-card-line ui-system-line">
+  {place.kind==='group'&&m.inTask&&<button className="ui-task-ref" onClick={()=>onOpenTask(m.inTask!)}>In „{taskTitle(m.inTask)}“ ›</button>}
+  <span>{m.body}</span>
+  {m.detail&&<details className="ui-card-note"><summary>Einzelheiten</summary><pre className="ui-system-detail">{m.detail}</pre></details>}
+ </div>;
  // In the project chat, a task's conversation shows as one line that opens it.
  const inTask=place.kind==='group'&&m.inTask?m.inTask:null;
  return <div className={'ui-msg'+(mine?' mine':'')+(agent?' agent':'')+(selected?' selected':'')+(marking?' picking':'')}

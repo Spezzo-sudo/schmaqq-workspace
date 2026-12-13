@@ -11,7 +11,9 @@ export type Proposal={id:string;title:string;description:string;kind:'general'|'
 export type Message={id:string;channel:string;author:string;authorName?:string;body:string;created:number;kind?:string;origin?:string;
  topicTask?:string|null;recipient?:string|null;recipientKind?:'member'|'agent'|null;senderAgent?:string|null;proposalCard?:Proposal|null;
  inTask?:string|null;sharedBy?:string|null;marked?:string[];markColor?:number|null;source?:boolean;
- card?:{from:'direct'|'project';agent?:string;tasks:string[];titles:string[];notes?:string[]}|null;scope?:string};
+ card?:{from:'direct'|'project';agent?:string;tasks:string[];titles:string[];notes?:string[]}|null;scope?:string;
+ /** Studio's own line (kind 'system'): the raw words of a technical failure, only for the owner of Studio. */
+ detail?:string};
 export type Task={id:string;project:string;title:string;description:string;status:string;priority?:string;assignee:string|null};
 export type Note={id:string;title:string;body:string;author:string;updated:number;revision:number;kind:'note'|'decision';archived?:boolean};
 export type Showcase={url:string|null;at:number|null;building:boolean;error:string|null};
@@ -55,7 +57,7 @@ export type Resource={team?:boolean;device:string;owner:string;ownerName:string;
  development?:{id:string;readiness?:{ready:boolean;missing:string;probe:{state:'ok'|'running'|'failed';error?:string}|null}}[]};
 export type CodeUsage={runs:number;reported:number;input:number;cached:number;output:number;reasoning:number};
 export type TaskDetail={task:TeamTask;usage?:CodeUsage|null;thread:Message[];reviews:{id:string;owner:string;ownerName:string;created:number;commit:string;state:string;dropped?:string[];mergeWait?:{reason:string}|null}[];
- activeJobs:{id:string;action:string;status:string;ownerName:string;behind?:string}[];lastFailure:{id:string;action:string;owner:string;ownerName:string;text:string;detail:string;interrupted:boolean}|null;
+ activeJobs:{id:string;action:string;status:string;ownerName:string;behind?:string;agentName?:string|null}[];lastFailure:{id:string;action:string;owner:string;ownerName:string;text:string;detail:string;interrupted:boolean;technical?:boolean;auth?:boolean;agent?:string}|null;
  workspaces:{id:string;owner:string;changed?:boolean;behind?:number}[];
  /** Code tasks, checklist "Bereit zum Bauen" (server-checked): each item for me, and the first open one (null when ready). */
  coding?:{setup:'code'|'workplace'|'signin'|null;code?:boolean;workplace?:boolean;signin?:boolean}|null};

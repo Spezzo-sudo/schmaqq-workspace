@@ -44,7 +44,7 @@ export function introOf(agent:Agent):string{
 // ---- What an agent is doing ----------------------------------------------------------------------
 export const runActive=(run:Pick<Run,'status'>)=>run.status==='queued'||run.status==='running'||run.status==='cancelling';
 const steps:Record<string,string>={'project.read_context':'liest den Projektstand','task.propose':'schreibt einen Vorschlag','plan.propose':'macht einen Plan',
- 'agent.ask':'gibt Arbeit weiter','code.change':'ändert den Code','web.read':'liest eine Webseite','change.read':'prüft die Änderung','team.hire':'schlägt jemanden vor'};
+ 'agent.ask':'gibt Arbeit weiter','code.change':'programmiert','web.read':'liest eine Webseite','change.read':'prüft die Änderung','team.hire':'schlägt jemanden vor'};
 export const failures:Record<string,string>={timeout:'Das hat zu lange gedauert.','provider-unavailable':'Der KI-Zugang war nicht erreichbar.',
  'model-unavailable':'Der KI-Zugang hat die Anfrage abgelehnt.','quota-exceeded':'Das Kontingent des KI-Zugangs ist aufgebraucht.','protocol-error':'Die Antwort kam unvollständig an.','not-started':'Der Auftrag ist nicht angekommen.'};
 /** An address as people read it: host and path, without https:// and cut to fit one line. */
