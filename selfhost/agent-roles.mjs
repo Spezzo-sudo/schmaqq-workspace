@@ -96,3 +96,13 @@ export function jobOf(agent) {
   if (ROLE_JOBS.review.includes(agent.role)) return 'prüft Änderungen';
   return 'berät im Gespräch';
 }
+
+/** The German job title people see ("Entwicklung", "Prüfung"), the same as the app's jobOf(agent).title. */
+export function jobTitle(agent) {
+  if (isLead(agent)) return 'Leitung';
+  if (HIRABLE[agent?.role]) return HIRABLE[agent.role].title;
+  if (ROLE_JOBS.code.includes(agent?.role)) return 'Entwicklung';
+  if (ROLE_JOBS.web.includes(agent?.role)) return 'Recherche';
+  if (ROLE_JOBS.review.includes(agent?.role)) return 'Prüfung';
+  return 'Beratung';
+}

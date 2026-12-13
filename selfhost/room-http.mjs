@@ -143,7 +143,8 @@ export function buildRoomContext(db,project,taskId){
   taskBlock
  ].filter(Boolean).join('\n\n');
  const rest=[
-  agents.length?'PROJEKT-AGENTEN IM TEAM\n'+agents.map(a=>`- ${a.name} (${a.role}, Modell ${a.model}): ${a.purpose.slice(0,180)}`).join('\n'):'',
+  // Who is who by German job title, never role ids or model names (13.12.2026).
+  agents.length?'TEAM\n'+agents.map(a=>`- ${a.name} – ${jobTitle(a)}${a.purpose?': '+a.purpose.slice(0,180):''}`).join('\n'):'',
   notes.length?'GÜLTIGES PROJEKTWISSEN UND ENTSCHEIDUNGEN\n'+notes.map(n=>`- ${n.title}: ${n.body.slice(0,350)}`).join('\n'):'',
   messages.length?'LETZTE RAUMNACHRICHTEN\n'+messages.map(m=>`${m.name}: ${m.body.slice(0,250)}`).join('\n'):'',
   comments.length?'AUFGABENGESPRÄCH\n'+comments.map(c=>`${c.name}: ${c.body.slice(0,250)}`).join('\n'):''
@@ -270,7 +271,7 @@ const actions=z.discriminatedUnion('action',[
 import {requirePermission,startRoles,can,rolesOf} from './project-roles.mjs';
 import {isRemoved} from './team-access.mjs';
 import {hiddenPractice,practiceOwner} from './practice.mjs';
-import {HIRABLE,jobKey,TEAM_LIMIT} from './agent-roles.mjs';
+import {HIRABLE,jobKey,jobTitle,TEAM_LIMIT} from './agent-roles.mjs';
 import {showcaseOf} from './showcase.mjs';
 export function createRoomRoute({db,user,readJSON,parse,now=Date.now,live=null,previewOrigin=''}){
  ensureChatSchema(db);

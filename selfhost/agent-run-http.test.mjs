@@ -578,7 +578,7 @@ test('company: the developer changes code in the asker\'s own copy; the lead han
  let job=await ask(lead.id,'Herr Grau',task,'Mach die Überschrift kürzer.');
  assert.ok(!job.toolPolicy.allowed.includes('code.change'),'the lead does not code');
  assert.ok(job.toolPolicy.allowed.includes('agent.ask'),'he hands it to the team');
- assert.deepEqual(job.team.map(m=>[m.name,m.job]),[['Herr Grau','leitet, verteilt Arbeit, stellt ein'],['Otto','ändert Code']]);
+ assert.deepEqual(job.team.map(m=>[m.name,m.job]),[['Herr Grau','Leitung'],['Otto','Entwicklung']]);
  await finish(job);
  job=await ask(otto,'Otto',general,'Ändere Code.');assert.ok(!job.toolPolicy.allowed.includes('code.change'),'not in a task without code');await finish(job);
  job=await ask(otto,'Otto',task,'Mach die Überschrift kürzer.');assert.ok(job.toolPolicy.allowed.includes('code.change'));

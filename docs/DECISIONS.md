@@ -2,6 +2,10 @@
 
 Kurz, datiert, verbindlich. Neue Entscheidungen oben. Was hier steht, gilt, bis ein neuer Eintrag es ändert.
 
+## 13.12.2026 (Lagebild und technische Fehler)
+- Anlass: erster echter Test im Projekt „Klimafinder 3.0“. Lukas kündigte eine Änderung an, bevor etwas passiert war; ein Serverfehler kam als sein Bericht mit Fachwörtern; Herr Grau schlug daraufhin eine Aufgabe „Ausführungsdienst reparieren“ vor; „Prüfen“ wurde Lukas zugeschrieben. Kurz: Die Agenten kannten ihren Auftrag und ihren Teil im Ganzen nicht.
+- **Lagebild:** Jeder Agent bekommt vor allen Daten ein von Studio aus dem echten Stand berechnetes Lagebild: Mission (Titel und Ziel in einer Zeile), „So arbeitet dieses Team“ (feste Regeln, mit den Namen von Leitung und Prüfung), das Team mit deutschen Jobnamen („Lukas – Entwicklung“, keine Rollenkennungen, keine Modellnamen), in einer Aufgabe ihr Stand (offen, Programmierlauf läuft, Änderung liegt vor und wartet auf Prüfung, Urteil der Prüfung, zur Freigabe gegeben, freigegeben, übernommen, technischer Fehler, nichts geändert) und „Deine Rolle jetzt“ in einem Satz je Job und Stand.
+
 ## 12.12.2026 (Scroll-Hinweis als Balken)
 - Marco: Der runde Pfeil gefiel nicht und lag auf Zeilen. Jetzt ein länglicher Balken an der unteren Kante, der sagt, welcher Abschnitt als Nächstes kommt, und dorthin scrollt; mit kurzer Einblend-Animation. Baut auf Codex' Stand (Pfeil in Zentrale und Projektüberblick) auf.
 

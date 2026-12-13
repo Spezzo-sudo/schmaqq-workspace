@@ -9,7 +9,8 @@ import { codeReadiness, codeRunBlocker, queueAgentCodeRun } from './agent-code.m
 import { readWebPage, WEB_URL_LIMITS } from './web-read.mjs';
 import { latestGeneralResult, storeMetadata, taskContract } from './team-model.mjs';
 import { MODEL_ID, catalogEffort, readCatalog, writeCatalog } from './model-catalog.mjs';
-import { briefingOf, canCode, canLead, canResearch, canReview, HIRABLE, jobKey, jobOf, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
+import { briefingOf, canCode, canLead, canResearch, canReview, HIRABLE, jobKey, jobTitle, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
+import { situation } from './lagebild.mjs';
 
 // Agent runs: a person asks an agent of the project, and the worker bound to THAT person produces the
 // answer. Agents belong to the project; whoever asks pays with their own AI access, for the whole run.
@@ -526,6 +527,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       const topic = taskTopic(run.project, source.id);
       const toolPolicy = policyFor(member, agent, run.project, run, topic);
       const marked = markedHistory(run, source);
+      const team = agentsFor(db, run.project).filter(a => a.active !== false);
       store.updateRun(run.id, {
         status: 'running', lease_hash: digest(leaseToken), claimed: now, heartbeat: now, updated: now,
         tool_policy: toolPolicy.allowed
@@ -542,9 +544,12 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         ...(chainOf(run.id).followUp ? { followUp: true } : {}),
         // A developer asked by another agent in a code task: he answers, the person starts the change with one click.
         ...(codeWaitsForPerson(member, agent, run, topic, toolPolicy) ? { codeWaits: true } : {}),
-        team: agentsFor(db, run.project).filter(a => a.active !== false).map(a => ({ name: a.name, role: a.role, lead: a.lead === true, job: jobOf(a) })).slice(0, 20),
+        team: team.map(a => ({ name: a.name, lead: a.lead === true, job: jobTitle(a) })).slice(0, 20),
+        // The Lagebild (13.12.2026): mission, how the team works, who is who, where the task stands, what this agent does now.
+        situation: situation(db, { project: db.prepare('SELECT title,description FROM projects WHERE id=?').get(run.project),
+          task: topic ? db.prepare('SELECT * FROM tasks WHERE id=?').get(topic) : null, agent, team, followUp: chainOf(run.id).followUp === true }),
         profile: {
-          name: agent.name, role: agent.role, purpose: agent.purpose,
+          name: agent.name, role: agent.role, job: jobTitle(agent), purpose: agent.purpose,
           personality: agent.personality, responsibility: agent.responsibility,
           briefing: briefingOf(agent), rules: TEAM_RULES
         },
