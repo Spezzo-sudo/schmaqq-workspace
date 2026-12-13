@@ -163,7 +163,7 @@ test('code runs: Otto\'s model and thinking level from the profile reach Codex a
  assert.ok(!base.some(a=>/^model/.test(a)),'without a profile choice Codex keeps its own default');
  const set=codexExecArgv('/c/codex','/w','Auftrag',{model:'gpt-6.1-sol',effort:'xhigh'});
  assert.ok(set.includes('model="gpt-6.1-sol"')&&set.includes('model_reasoning_effort="xhigh"'));
- assert.equal(set.at(-1),'Auftrag','the prompt stays the last argument');
+ assert.ok(set.at(-1).endsWith('\n\nAuftrag')&&set.at(-1).startsWith('Hinweis zur Umgebung'),'the prompt stays the last argument, after the note about the surroundings');
  assert.ok(codexExecArgv('/c/codex','/w','x',{model:'vendor/model:variant'}).includes('model="vendor/model:variant"'),'a model that is not listed yet works');
  for(const model of ['x"; rm','a b','--flag','',' ','x\n','../x'])if(model!=='')assert.throws(()=>codexExecArgv('/c/codex','/w','x',{model}),/invalid model/,JSON.stringify(model));
  for(const effort of ['HIGH','hi gh','x"','1','toolongeffortvalue'])assert.throws(()=>codexExecArgv('/c/codex','/w','x',{effort}),/invalid effort/,effort);
@@ -186,4 +186,14 @@ test('a Codex unit reaches only the narrow Codex listener (127.0.0.61), never th
  assert.ok(env(run).includes('HTTPS_PROXY=http://127.0.0.61:3128')&&!env(run).some(e=>e.includes('127.0.0.60')));
  const job=jobUnitArgs({unit:'schmaqq-job-d',dir:'/var/lib/schmaqq-worker/state/worktrees/k',argv:['/usr/bin/true'],timeoutMs:600000});
  assert.ok(props(job).includes('IPAddressAllow=127.0.0.60/32')&&env(job).includes('HTTPS_PROXY=http://127.0.0.60:3128'),'normal jobs keep the normal proxy');
+});
+
+test('code runs: Codex is told that Git is not available here, and git fails fast instead of looking around',()=>{
+ const prompt=codexExecArgv('/c/codex','/w','Ändere den Footer').at(-1);
+ assert.match(prompt,/Git ist in dieser Umgebung bewusst nicht verfügbar/);assert.match(prompt,/Studio ermittelt die Änderungen danach selbst/);
+ const env=a=>a.filter((x,i)=>a[i-1]==='-E');
+ const codex=env(jobUnitArgs({unit:'schmaqq-job-c',dir:'/var/lib/schmaqq-worker/codex/m',argv:['/usr/bin/true'],timeoutMs:600000,codexHome:'/var/lib/schmaqq-worker/codex/m',workDir:'/var/lib/schmaqq-worker/state/worktrees/p-1'}));
+ assert.ok(codex.includes('GIT_DIR=/nonexistent-git-not-available-here'));
+ const job=env(jobUnitArgs({unit:'schmaqq-job-d',dir:'/var/lib/schmaqq-worker/state/worktrees/p-1',argv:['/usr/bin/true'],timeoutMs:600000}));
+ assert.ok(!job.some(e=>e.startsWith('GIT_DIR=')),'tests and builds are unchanged');
 });
