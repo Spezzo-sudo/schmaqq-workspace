@@ -58,7 +58,8 @@ const BASE_TOOLS = Object.freeze({
       + 'Ein Vorschlag nur als Text erscheint nicht als Freigabekarte. Schreibe danach nur einen kurzen Satz dazu, '
       + 'warum du genau das vorschlägst. Der Vorschlag steht als Karte direkt unter deiner Antwort und die Person '
       + 'entscheidet dort; sage deshalb nichts darüber, ob die Aufgabe schon angelegt ist oder noch nicht. '
-      + 'Bist du die Projektleitung, nenne in „who“ das Teammitglied, das die Aufgabe übernehmen soll: Es legt los, sobald die Person annimmt.',
+      + 'Bist du die Projektleitung, nenne in „who“ das Teammitglied, das die Aufgabe übernehmen soll: Es legt los, sobald die Person annimmt. '
+      + 'Sag nicht, dass es sein Ergebnis selbst prüft: prüfen tut die Prüfung im Team oder die Person. Nenne Jobs nur deutsch (Entwicklung, Prüfung …).',
     args: z.object({
       title: z.string().trim().min(1).max(160),
       description: z.string().trim().max(2000).default(''),
