@@ -176,7 +176,7 @@ function Working({studio}:{studio:Studio}){
    const agent=agentOf(studio,w.project,w.agent),project=projects.find(p=>p.id===w.project)!.title;
    const task=w.task?team.tasks.find(t=>t.id===w.task):null;
    const who=agent?.name??(w.kind==='code'?'Die Entwicklung':'Ein Agent');
-   const what=w.status==='queued'?'wartet':w.status==='cancelling'?'hört auf':w.kind==='code'?'ändert den Code':stepLabel(w.step);
+   const what=w.status==='queued'?'wartet':w.status==='cancelling'?'hört auf':w.kind==='code'?'programmiert':stepLabel(w.step);
    return <button key={i} className="ui-row" onClick={()=>go({page:'project',project:w.project,...(task?{task:task.id}:{})})}>
     {agent?<Face agent={agent} size={36} working/>:<span className="ui-tile small" style={{background:tileColor(project)}}>{project.slice(0,2).toUpperCase()}</span>}
     <span className="ui-row-text"><b>{who} {what}</b><small>{project}{task?' · '+task.title:''} · seit {duration(now-w.started)}</small></span>

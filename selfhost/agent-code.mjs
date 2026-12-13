@@ -142,7 +142,7 @@ export function queueAgentCodeRun(db,{member,task,agent,run,instruction,now=Date
  const copy=db.prepare("SELECT w.job,j.device FROM workspaces w JOIN jobs j ON j.id=w.job WHERE w.task=? AND w.archived=0 AND j.owner=? AND j.action='prepare' AND j.status IN ('queued','running','completed') ORDER BY j.created DESC LIMIT 1").get(task.id,member.id);
  const placed=resolveDevice(db,{member,project:task.project,device:'auto',...(copy?{worktree:copy.job}:{})});
  if(placed.kind==='server'&&!signedIn(db,member))throw fail(409,'Für Programmierläufe muss die Person zuerst unter „Mein Konto → Anmeldung für Programmierläufe“ ihr ChatGPT verbinden.');
- if(copy&&activeJobInCopy(db,copy.job))throw fail(409,'In der Arbeitskopie läuft gerade schon etwas. Bitte warten.');
+ if(copy&&activeJobInCopy(db,copy.job))throw fail(409,'An dieser Aufgabe läuft gerade schon etwas. Bitte warten.');
  const project=metadata(db,'room:v1:project:'+task.project,{}),contract=taskContract(db,task);
  const placement={mode:placed.mode,kind:placed.kind,reason:placed.reason};
  let worktree=copy?.job;
