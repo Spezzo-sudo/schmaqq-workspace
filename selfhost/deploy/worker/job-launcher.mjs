@@ -42,9 +42,14 @@ export function codexChoice(model,effort){
  if(effort!==undefined&&!(typeof effort==='string'&&EFFORT_NAME.test(effort)))throw fail(400,'invalid effort');
  return [...(model?['-c',`model="${model}"`]:[]),...(effort?['-c',`model_reasoning_effort="${effort}"`]:[])];
 }
+/** What the code run's surroundings are like, said first (13.12.2026): in the first real run Codex tried `git status`,
+ * which cannot work here (the Git data stays outside the sandbox on purpose), and reported the copy as blocked. */
+export const CODEX_ENVIRONMENT_NOTE='Hinweis zur Umgebung: Git ist in dieser Umgebung bewusst nicht verfügbar (git-Befehle scheitern, das ist kein Fehler). '
+ +'Ändere die nötigen Dateien direkt im aktuellen Ordner; Studio ermittelt die Änderungen danach selbst. '
+ +'Pakete aus dem Internet kannst du nicht installieren; nutze, was im Ordner schon vorhanden ist.';
 export function codexExecArgv(bin,dir,prompt,{model,effort}={}){
  if(typeof prompt!=='string'||!prompt.trim()||prompt.length>16000||prompt.includes('\0'))throw fail(400,'invalid prompt');
- return [bin,'exec','-c','forced_login_method="chatgpt"','-c','approval_policy="never"','-c','sandbox_mode="danger-full-access"',...codexChoice(model,effort),'--skip-git-repo-check','--json','-C',dir,prompt];
+ return [bin,'exec','-c','forced_login_method="chatgpt"','-c','approval_policy="never"','-c','sandbox_mode="danger-full-access"',...codexChoice(model,effort),'--skip-git-repo-check','--json','-C',dir,CODEX_ENVIRONMENT_NOTE+'\n\n'+prompt];
 }
 export function codexHome(root,member){
  if(typeof member!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(member))throw fail(400,'invalid member');
@@ -115,7 +120,7 @@ export function jobUnitArgs({unit,dir,argv,timeoutMs,serve,network='proxy',codex
  ];
  const proxy=isolated?['NO_PROXY=*']:[`HTTPS_PROXY=${proxyUrl}`,`HTTP_PROXY=${proxyUrl}`,`https_proxy=${proxyUrl}`,`http_proxy=${proxyUrl}`,'NODE_USE_ENV_PROXY=1'];
  const env=[`HOME=/tmp`,`PATH=${NODE_DIR}:/usr/bin:/bin`,'NODE_ENV=production',...proxy,'npm_config_cache=/tmp/.npm',
-  ...(serve?[`HOST=${LIVE_HOST}`,`PORT=${serve.port}`,`NO_PROXY=${LIVE_HOST}`]:[]),...(home?[`CODEX_HOME=${home}`]:[])];
+  ...(serve?[`HOST=${LIVE_HOST}`,`PORT=${serve.port}`,`NO_PROXY=${LIVE_HOST}`]:[]),...(home?[`CODEX_HOME=${home}`,'GIT_DIR=/nonexistent-git-not-available-here']:[])];
  return [...(serve?['--quiet','--collect']:['--wait','--pipe','--quiet','--collect']),`--unit=${unit}`,...p.flatMap(x=>['-p',x]),...env.flatMap(x=>['-E',x]),`--working-directory=${workDir??home??dir}`,'--',...argv];
 }
 const waitForPort=(port,ms,alive)=>new Promise(resolve=>{
