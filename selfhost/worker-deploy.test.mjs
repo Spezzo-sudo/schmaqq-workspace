@@ -112,3 +112,10 @@ test('the egress service opens the narrow Codex listener and the install waits f
  // The worker itself never needs the Codex listener: only Codex units started by the launcher use it.
  assert.ok(!values('IPAddressAllow').join(' ').includes('127.0.0.61'));
 });
+
+test('the worker installs Codex together with its command helper (without it every command of a code run fails)',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const install=readFileSync(new URL('./deploy/worker/install-worker.sh',import.meta.url),'utf8');
+ assert.match(install,/codex-code-mode-host" \]; \}; then/,'an install without the helper is completed');
+ assert.match(install,/install -m 755 -o root -g root "\$HOST" "\$LIB\/codex-\$CODEX_VERSION\.tmp\/codex-code-mode-host"/);
+});
