@@ -41,7 +41,7 @@ export function TaskScreen({studio}:{studio:Studio}){
   ready:task.completion.ready,requiresReview:contract.kind==='code'||contract.requiresReview,activeJob:busy||detail.activeJobs[0]?.action,activeBehind:detail.activeJobs[0]?.behind,
   result:result?{shared:result.shared,state:result.state,integrated:result.integrated,stale,mine:result.owner===me.id,automatic:result.workflow==='pull-request',dropped:review?.dropped}:null,
   hasCopy:!!myCopy,hasWorkshop:!!server||!!myCopy,hasChange:myCopy?.changed,behind:myCopy?.behind,
-  failure:busy?null:detail.lastFailure?{action:detail.lastFailure.action,text:detail.lastFailure.text,detail:detail.lastFailure.detail,mine:detail.lastFailure.owner===me.id,interrupted:detail.lastFailure.interrupted}
+  failure:busy?null:detail.lastFailure?{action:detail.lastFailure.action,text:detail.lastFailure.text,detail:detail.lastFailure.detail,mine:detail.lastFailure.owner===me.id,interrupted:detail.lastFailure.interrupted,technical:detail.lastFailure.technical,agent:detail.lastFailure.agent}
    :review?.mergeWait?{action:'integrate',text:'Die Änderung konnte nicht übernommen werden.',detail:review.mergeWait.reason,mine:result?.owner===me.id||access.admin}:null,
   awaitingLive:!!task.awaitingLive,liveHow:meta.liveHow,canDevelop:access.develop,canReview:access.review,isAdmin:access.loaded?access.admin:undefined,
   selfApprove:access.selfApprove,alone:access.alone,reviewers:access.loaded?access.reviewers:undefined,agentBusy});
@@ -94,6 +94,7 @@ export function TaskScreen({studio}:{studio:Studio}){
   else if(next==='look'){if(contract.kind==='code')setChange('review');else setResultForm(true);}
   else if((next==='integrate'||next==='retry'&&failed==='integrate')&&result?.workflow==='pull-request')void run('integrate',()=>api('/api/github-workflow',{action:'merge',job:result.id}));
   else if((next==='integrate'||next==='retry'&&failed==='integrate')&&result)void run('integrate',()=>serverStep('integrate',result.id));
+  else if(next==='rerun')void run('rerun',async()=>{await api('/api/agent-code/retry',{task:task.id});await studio.reloadRuns();});
   else if(next==='retry')void run('submit',()=>serverStep('submit'));
   else if(next==='update')void run('update',()=>serverStep('update'));
   else if(next==='finish')void run('finish',()=>api('/api/collaboration/task',{task:task.id,action:'status',status:'done'}));

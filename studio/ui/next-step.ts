@@ -2,7 +2,7 @@
  * The one next step of a task: one sentence in everyday language and at most one button.
  * The task page shows it at the top; nothing else on the page repeats it.
  */
-export type TaskStepAction='claim'|'start'|'edit'|'submit'|'resubmit'|'integrate'|'live'|'result'|'look'|'finish'|'reopen'|'setup'|'retry'|'update';
+export type TaskStepAction='claim'|'start'|'edit'|'submit'|'resubmit'|'integrate'|'live'|'result'|'look'|'finish'|'reopen'|'setup'|'retry'|'update'|'rerun';
 /** `quiet`: the button says it all; the page shows no extra sentence. */
 export type TaskStep={text:string;action?:TaskStepAction;label?:string;waiting?:boolean;quiet?:boolean};
 export type TaskStepInput={
@@ -21,7 +21,9 @@ export type TaskStepInput={
  /** Code tasks: commits of the shared main state the own copy does not contain yet. */
  behind?:number;
  /** Code tasks: the latest step of this task failed (server-derived, survives reloading). */
- failure?:{action:string;text:string;detail:string;mine:boolean;interrupted?:boolean}|null;
+ failure?:{action:string;text:string;detail:string;mine:boolean;interrupted?:boolean;
+  /** A colleague's code run failed for technical reasons (Studio's problem): "Nochmal" repeats it for `agent`. */
+  technical?:boolean;agent?:string}|null;
  /** Taken over but not yet confirmed live (projects that go live by their own step). */
 awaitingLive?:boolean;liveHow?:string;
  /** Project role of the viewer (defaults: allowed). selfApprove: may approve their own change (server rule: admin with
@@ -53,6 +55,8 @@ function nextStep(t:TaskStepInput):TaskStep{
  const r=t.result;
  if(t.kind==='code'){
   const f=t.failure;
+  if(f?.technical)return f.mine?{text:'Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir.'+(f.agent?' „Nochmal“ gibt '+f.agent+' denselben Auftrag noch einmal.':''),action:'rerun',label:'Nochmal'}
+   :{text:'Bei '+t.person+' hat das Programmieren aus technischen Gründen nicht geklappt.'};
   if(f){
    const why=f.text+(f.detail?' '+f.detail:'');
    if(!f.mine)return {text:'Bei '+t.person+' hat der letzte Schritt nicht geklappt: '+why};

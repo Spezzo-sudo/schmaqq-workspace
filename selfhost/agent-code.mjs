@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {resolveDevice} from './placement.mjs';
 import {activeJobInCopy} from './job-lifecycle.mjs';
 import {accountState} from './codex-account.mjs';
-import {taskContract,metadata} from './team-model.mjs';
+import {taskContract,metadata,storeMetadata} from './team-model.mjs';
 import {can} from './project-roles.mjs';
 import {canCode} from './agent-roles.mjs';
 
@@ -116,11 +116,11 @@ function codexChoice(db,agent){
 
 /** What was said in the task so far, oldest first: people and colleagues, as the task's conversation shows it. */
 export function taskThread(db,task,limit=8){
- const rows=db.prepare(`SELECT m.body,m.author,json_extract(x.value,'$.senderAgent') AS agent FROM messages m
+ const rows=db.prepare(`SELECT m.body,m.author,json_extract(x.value,'$.senderAgent') AS agent,json_extract(x.value,'$.kind') AS kind FROM messages m
   JOIN workspace_meta x ON x.key='room:v1:message:'||m.id WHERE m.channel=? AND json_extract(x.value,'$.topicTask')=?
   ORDER BY m.created DESC,m.rowid DESC LIMIT ?`).all(task.project,task.id,limit).reverse();
  return rows.map(r=>({
-  name:r.agent?(metadata(db,'room:v1:agent:'+task.project+':'+r.agent,{})?.name??'Agent'):(db.prepare('SELECT name FROM members WHERE id=?').get(r.author)?.name??'Person'),
+  name:r.agent?(metadata(db,'room:v1:agent:'+task.project+':'+r.agent,{})?.name??'Agent'):r.kind==='system'?'Studio':(db.prepare('SELECT name FROM members WHERE id=?').get(r.author)?.name??'Person'),
   body:r.body
  }));
 }
@@ -155,6 +155,29 @@ export function queueAgentCodeRun(db,{member,task,agent,run,instruction,now=Date
   // The thinking level only as the catalog offers it for that model (security review, 09.12.2026).
   ...codexChoice(db,agent)};
  db.prepare('INSERT INTO jobs(id,owner,device,project,action,payload,status,created) VALUES(?,?,?,?,?,?,?,?)').run(job,member.id,placed.device,task.project,'codex',JSON.stringify(payload),'queued',now+1);
+ // The colleague's own order, so "Nochmal" after a technical failure repeats exactly it (13.12.2026).
+ storeMetadata(db,'room:v1:code-instruction:'+job,{instruction:String(instruction).slice(0,4000),agent:agent.id,run:run.id});
  if(task.status==='review')db.prepare("UPDATE tasks SET status='doing' WHERE id=?").run(task.id);
  return {job,worktree,prepared:!copy,device:placed.name};
+}
+
+/**
+ * Did a finished code run fail for technical reasons, that is Studio's problem and not the team's work (13.12.2026)?
+ * Yes when the run itself failed or was cut off, or when it changed nothing and its own words show it could not work
+ * at all (the program did not start, the copy is broken, no access, no network). A run that changed files never counts:
+ * its result is real work, whatever it says.
+ */
+export const TECHNICAL_SIGNS=/host executable was not found|konnte nicht (?:starten|gestartet werden|ausgeführt werden)|Ausführungsdienst|\.git\b|\bworktree|not a git repository|permission denied|keine berechtigung|operation not permitted|\bproxy\b|network (?:error|is unreachable)|netzwerk|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|connection (?:refused|reset)|could not resolve host|\bsandbox\b/i;
+export function technicalFailure({status,output='',error='',files=[]}){
+ if(status==='cancelled')return false;
+ if(status==='failed'||status==='interrupted')return true;
+ return status==='completed'&&!files.length&&TECHNICAL_SIGNS.test(String(output)+'\n'+String(error));
+}
+/** The order of the colleague for a code run: stored when queued; for older runs read from the handover package. */
+export function codeInstruction(db,job){
+ const stored=metadata(db,'room:v1:code-instruction:'+job.id);
+ if(stored?.instruction)return stored.instruction;
+ let payload={};try{payload=JSON.parse(job.payload)??{};}catch{/* unreadable payload */}
+ const prompt=String(payload.prompt??''),at=prompt.lastIndexOf('(Agent im Team):\n\n');
+ return at>=0?prompt.slice(at+'(Agent im Team):\n\n'.length).trim().slice(0,4000):'';
 }

@@ -83,7 +83,9 @@ export function taskThread(db,taskId,viewer){
  return rows.map(m=>{const meta=readMeta(db,key('message',m.id))??{};
   return {id:m.id,author:m.author,authorName:names.get(m.author)??'Mitglied',body:m.body,created:m.created,kind:meta.kind??'human',origin:meta.origin??'human',
    senderAgent:meta.senderAgent??null,recipient:meta.recipient??null,recipientKind:meta.recipientKind??null,replyTo:meta.replyTo??null,source:m.id===source,
-   proposalCard:proposalCard(db,meta.proposal,m,viewer)};});
+   proposalCard:proposalCard(db,meta.proposal,m,viewer),
+   // Studio's own line about a technical failure: the raw words only for the owner of Studio, folded (13.12.2026).
+   ...(meta.kind==='system'&&meta.codeJob&&viewer?.role==='owner'?{detail:readMeta(db,key('code-failed',meta.codeJob))?.detail??''}:{})};});
 }
 function requireProject(db,project){const row=db.prepare('SELECT * FROM projects WHERE id=?').get(project);if(!row)throw fail(404,'Dieser Projektraum existiert nicht.');return row;}
 function requireSource(db,project,source,viewer){if(!source)return null;const row=db.prepare('SELECT * FROM messages WHERE id=? AND channel=?').get(source,project);if(!row||(viewer&&!mayRead(db,row.id,viewer)))throw fail(400,'Die Nachricht gehört nicht zu diesem Raum.');return row;}

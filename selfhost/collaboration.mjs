@@ -36,7 +36,15 @@ export function taskJobState(db,taskId){
    OR json_extract(j.payload,'$.worktree') IN (SELECT job FROM workspaces WHERE task=? AND archived=0)
    OR (j.action='integrate' AND json_extract(j.payload,'$.reviewJob') IN (SELECT r.id FROM jobs r JOIN workspaces w ON w.job=json_extract(r.payload,'$.worktree') WHERE w.task=?)))
   ORDER BY j.created DESC,j.rowid DESC LIMIT 1`).get(...stepActions,taskId,taskId,taskId);
- if(!jobs||jobs.status==='completed')return {lastFailure:null};
+ if(!jobs)return {lastFailure:null};
+ // A colleague's code run that failed for technical reasons (13.12.2026): Studio's problem, never the person's. No raw
+ // words (they are for the owner of Studio); the task offers "Nochmal" for the same colleague with the same order.
+ if(jobs.action==='codex'&&(jobs.status!=='completed'||metadata(db,'room:v1:code-failed:'+jobs.id))){
+  const agent=JSON.parse(db.prepare('SELECT payload FROM jobs WHERE id=?').get(jobs.id).payload??'{}')?.agent;
+  if(agent?.run)return {lastFailure:{id:jobs.id,action:'codex',owner:jobs.owner,ownerName:jobs.ownerName,at:jobs.created,interrupted:jobs.status==='interrupted',
+   technical:true,agent:typeof agent.name==='string'?agent.name.slice(0,80):'',text:'Das Programmieren hat aus technischen Gründen nicht geklappt.',detail:''}};
+ }
+ if(jobs.status==='completed')return {lastFailure:null};
  let result={};try{result=JSON.parse(jobs.result??'{}')??{};}catch{}
  const detail=typeof result.error==='string'&&result.error.trim()?result.error.trim().slice(0,600):jobs.status==='interrupted'?'Die Verbindung zur Werkstatt ist abgerissen.':'';
  return {lastFailure:{id:jobs.id,action:jobs.action,owner:jobs.owner,ownerName:jobs.ownerName,at:jobs.created,interrupted:jobs.status==='interrupted',text:failureText[jobs.action],detail}};

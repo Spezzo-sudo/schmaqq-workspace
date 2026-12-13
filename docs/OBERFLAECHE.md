@@ -108,10 +108,18 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
     für den ersten offenen Punkt: „GitHub einrichten“ bzw. „Projektinfo“ (führt zur Projektinfo) oder „Mit ChatGPT
     verbinden“ direkt im Kasten. Arbeitet der Arbeitsplatz auf deinem eigenen PC, ist ChatGPT dort nicht nötig und zählt
     als ✓. Alles ✓: „Otto beauftragen“. Was fehlt, prüft der Server.
+  - Programmieren aus technischen Gründen gescheitert (Stand 13.12.2026; das Programm startete nicht, der Server hatte
+    keinen Zugriff o. Ä.): „Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir. „Nochmal“
+    gibt Lukas denselben Auftrag noch einmal.“ mit **„Nochmal“** (derselbe Auftrag, derselbe Kollege). Die anderen im
+    Projekt lesen nur „Bei Marco hat das Programmieren aus technischen Gründen nicht geklappt.“ Die Aufgabe bleibt, wie sie war.
   - Sonstige Aufgabe: „Erledigt“.
 - Darunter **das Gespräch** inklusive Agent ↔ Agent, Kette mit Zähler, Stopp, Weitermachen.
   Antwortet ein Kollege auf eine Aufgabe, die ihm ein Agent gegeben hat, ist seine Antwort das Ergebnis der Aufgabe; sie steht dann auf „Zum Freigeben“ bzw. „Fertig – bitte abschliessen“. Im Projektchat steht dazu nur eine kurze Zeile.
   Hat Herr Grau die Arbeit übergeben (er hat gefragt, oder du hast seinen Vorschlag oder Plan angenommen), meldet er sich, wenn sie fertig ist (Antwort des Kollegen; bei Code nach der Prüfung, ohne Prüfer nach Ottos Meldung), **einmal von selbst** im Gespräch zurück: höchstens drei Sätze, was herauskam und was jetzt ansteht, einen nächsten Schritt höchstens als Vorschlag. Auftragszeile: „Herr Grau meldet sich zurück“. Er zählt als ein Schritt der Kette und zahlt mit deinem Zugang; nicht nach Stopp, nicht an der Grenze, nicht nach einem gestoppten Lauf, nie zweimal.
+  Scheitert das Programmieren aus technischen Gründen, schreibt **Studio selbst** (nicht der Kollege) eine Zeile ins
+  Gespräch: „Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir; der Inhaber von Studio
+  sieht es im Protokoll.“ Nur der Inhaber von Studio kann darunter „Einzelheiten“ aufklappen (die Meldung des Programms,
+  wörtlich). Danach prüft niemand, und Herr Grau meldet sich nicht zurück: ein technischer Fehler ist keine Arbeit fürs Team.
 - Hat die Entwicklung schon gearbeitet, steht unter dem Kasten eine leise Zeile **Verbrauch** („Verbrauch der Entwicklung (3 Aufträge): 120 Tsd. neu gelesen · 80 Tsd. aus dem Zwischenspeicher · 4 Tsd. geschrieben“). Die Zahlen meldet Codex pro Lauf; Studio addiert sie pro Aufgabe. Ohne Meldung steht keine Zeile.
 - „Worum es geht“ (Beschreibung, Fertig wenn) eingeklappt oben.
 - ⋯ : Bearbeiten (Titel, Beschreibung, Fertig wenn), Wieder öffnen, Löschen (nur Ersteller/Admin).

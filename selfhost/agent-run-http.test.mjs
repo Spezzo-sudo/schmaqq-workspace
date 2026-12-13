@@ -627,13 +627,13 @@ test('company: the developer reports in the task when his code run ends, and the
   f.app.db.prepare("UPDATE jobs SET status='completed',result='{}' WHERE project=? AND action='prepare'").run(project);
   return (await f.post('/api/runner/poll',{},{token:devToken})).data.job;
  };
- // A failed run: Otto says why, nobody else is asked.
+ // A failed run is a technical failure (13.12.2026): Studio says so in one line, not Otto; nobody else is asked.
  let code=await run('Kürze die Überschrift.');
  assert.equal(code.action,'codex');
  await f.post('/api/runner/report',{id:code.id,lease:code.lease,ok:false,result:{error:'Für Programmierläufe zuerst unter Mein Konto die Anmeldung verbinden.'}},{token:devToken});
  let last=(await thread()).at(-1);
- assert.deepEqual([last.senderAgent,last.recipient],[otto,alice.id]);
- assert.match(last.body,/^Das hat nicht geklappt: Für Programmierläufe/);
+ assert.deepEqual([last.kind,last.senderAgent],['system',null]);
+ assert.match(last.body,/^Das Programmieren hat aus technischen Gründen nicht geklappt\./);
  assert.equal((await f.post('/api/agent-worker/claim',{},w)).data.job,null,'no reviewer for a failed run');
  // A run that changed something: Otto reports what, and Frau Kern is asked in the same task.
  code=await run('Noch mal bitte.');

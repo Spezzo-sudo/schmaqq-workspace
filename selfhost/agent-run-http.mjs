@@ -5,12 +5,12 @@ import { can, requirePermission } from './project-roles.mjs';
 import { agentsFor, buildRoomContext, listRoomTasks, insertRoomTask } from './room-http.mjs';
 import { unansweredRequests, agentRunStore, ensureAgentRunSchema } from './agent-run-store.mjs';
 import { ensureChatSchema, inheritScope, isShared, privateScope } from './chat-scope.mjs';
-import { codeReadiness, codeRunBlocker, queueAgentCodeRun } from './agent-code.mjs';
+import { codeInstruction, codeReadiness, codeRunBlocker, queueAgentCodeRun, technicalFailure } from './agent-code.mjs';
 import { readWebPage, WEB_URL_LIMITS } from './web-read.mjs';
 import { latestGeneralResult, storeMetadata, taskContract } from './team-model.mjs';
 import { MODEL_ID, catalogEffort, readCatalog, writeCatalog } from './model-catalog.mjs';
 import { briefingOf, canCode, canLead, canResearch, canReview, HIRABLE, jobKey, jobTitle, TEAM_LIMIT, TEAM_RULES } from './agent-roles.mjs';
-import { situation } from './lagebild.mjs';
+import { changedFiles, latestCodeJob, situation, technicalCodeFailure } from './lagebild.mjs';
 
 // Agent runs: a person asks an agent of the project, and the worker bound to THAT person produces the
 // answer. Agents belong to the project; whoever asks pays with their own AI access, for the whole run.
@@ -167,6 +167,8 @@ const TOOLS = Object.freeze({ ...BASE_TOOLS, 'agent.ask': {
   args: z.object({ instruction: z.string().trim().min(1).max(4000) }).strict()
 } });
 const TOOL_IDS = Object.keys(TOOLS);
+/** What Studio says in a task when a code run failed for technical reasons: once, as Studio, never as the colleague. */
+export const TECHNICAL_LINE = 'Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir; der Inhaber von Studio sieht es im Protokoll.';
 // What the lead may do when he reports back after a hand-over: read and propose, nothing else.
 const FOLLOW_UP_TOOLS = ['project.read_context', 'task.propose', 'plan.propose'];
 
@@ -193,7 +195,7 @@ const chainRequest = z.object({ run: id, action: z.enum(['stop', 'continue']) })
 const WORKER_ROUTES = ['claim', 'heartbeat', 'tool', 'finish', 'login'];
 // '/api/hermes-worker/' is the path the first pilot worker was installed with; it stays as an alias.
 const WORKER_PREFIXES = ['/api/agent-worker/', '/api/hermes-worker/'];
-const MEMBER_ROUTES = ['/api/chat-connection', '/api/model-catalog', '/api/agent-runs', '/api/agent-runs/cancel', '/api/agent-proposals/decide', '/api/agent-chains'];
+const MEMBER_ROUTES = ['/api/chat-connection', '/api/model-catalog', '/api/agent-runs', '/api/agent-runs/cancel', '/api/agent-proposals/decide', '/api/agent-chains', '/api/agent-code/retry'];
 const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 // A reverse proxy or tunnel on this machine also connects from loopback. These headers give it away.
 const PROXY_HEADERS = ['x-forwarded-for', 'x-real-ip', 'forwarded', 'cf-connecting-ip', 'cf-ray'];
@@ -477,7 +479,7 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const where = scope ? "s.kind='agent' AND s.member=? AND s.peer=?"
       : topic ? "s.message IS NULL AND json_extract(x.value,'$.topicTask')=?" : 's.message IS NULL';
     const rows = db.prepare(`
-      SELECT m.body, n.name, json_extract(x.value,'$.senderAgent') AS senderAgent
+      SELECT m.body, n.name, json_extract(x.value,'$.senderAgent') AS senderAgent, json_extract(x.value,'$.kind') AS kind
       FROM messages m JOIN members n ON n.id=m.author
       LEFT JOIN chat_private s ON s.message=m.id
       LEFT JOIN workspace_meta x ON x.key='room:v1:message:'||m.id
@@ -487,7 +489,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const agents = new Map(agentsFor(db, run.project).map(a => [a.id, a.name]));
     return rows.reverse().map(row => ({
       from: row.senderAgent === run.agent ? 'agent' : 'person',
-      name: row.senderAgent ? agents.get(row.senderAgent) ?? 'Agent' : row.name,
+      // Studio's own line (a technical failure) is Studio's, not the person's.
+      name: row.senderAgent ? agents.get(row.senderAgent) ?? 'Agent' : row.kind === 'system' ? 'Studio' : row.name,
       body: row.body.slice(0, topic && !scope ? 1500 : 600)
     }));
   }
@@ -775,9 +778,22 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     const run = payload.agent?.run && store.run(payload.agent.run), agent = run && activeAgent(job.project, payload.agent.id);
     const task = payload.worktree && db.prepare('SELECT t.* FROM tasks t JOIN workspaces w ON w.task=t.id WHERE w.job=?').get(payload.worktree);
     if (!run || !agent || !task) return null;
-    const files = String(result.status ?? '').split('\n').map(line => line.slice(3).trim()).filter(Boolean);
+    const files = changedFiles(result);
     const said = String(result.output ?? '').trim().slice(0, 1500);
     const { root, depth } = chainOf(run.id), state = chainState(root);
+    // A technical failure is Studio's, not the colleague's (13.12.2026): one line from Studio in the task, the raw words
+    // only for the owner of Studio; nobody is asked to review, the lead does not report back, the task stays as it is.
+    // The task's "Jetzt" offers "Nochmal" (the same order for the same colleague).
+    if (technicalFailure({ status: job.status, output: said, error: result.error, files })) {
+      const detail = String(result.error ?? '').trim() || said || (job.status === 'interrupted' ? 'Der Lauf wurde unterbrochen.' : '');
+      metaPut('room:v1:code-failed:' + job.id, { task: task.id, agent: agent.id, run: run.id, detail: detail.slice(0, 1500), at: now });
+      const line = randomUUID();
+      db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(line, job.project, job.owner, TECHNICAL_LINE, now);
+      db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('room:v1:message:' + line, JSON.stringify({
+        kind: 'system', origin: 'studio', replyTo: null, topicTask: task.id, codeJob: job.id, runId: run.id, chain: root
+      }));
+      return { owner: job.owner, project: job.project, wake: false };
+    }
     const used = chainRuns(root).filter(r => !['failed', 'cancelled'].includes(r.status)).length;
     const member = memberRow(job.owner);
     const reviewer = job.status === 'completed' && files.length && member && can(db, member, job.project, 'develop')
@@ -790,10 +806,8 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         + (reviewer ? '\n\n@' + reviewer.name + ' bitte prüf die Änderung.' : '\n\nDu siehst sie unter „Prüfen“ und gibst sie frei.');
     } else if (job.status === 'completed') {
       body = 'Ich habe nichts geändert.' + (said ? '\n\n' + said : '');
-    } else if (job.status === 'cancelled') {
-      body = 'Abgebrochen. Was schon geändert war, bleibt in der Arbeitskopie.';
     } else {
-      body = 'Das hat nicht geklappt: ' + String(result.error ?? 'Der Lauf wurde unterbrochen.').trim().slice(0, 400);
+      body = 'Abgebrochen. Was schon geändert war, bleibt erhalten.';
     }
     const messageId = randomUUID();
     db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(messageId, job.project, job.owner, body, now);
@@ -824,6 +838,26 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       runMoved(done.owner, done.project);
       if (done.wake) waiting.get(done.owner)?.();
     }
+  }
+
+  /**
+   * "Nochmal" after a technical failure: the same order for the same colleague, in the same copy, paid by the same
+   * person. Only the person whose code run it was; only while that failed run is the task's latest code run.
+   */
+  function retryCode(member, request, now) {
+    const task = db.prepare('SELECT * FROM tasks WHERE id=?').get(request.task);
+    if (!task) throw fail(404, 'Diese Aufgabe gibt es nicht.');
+    requirePermission(db, member, task.project, 'develop');
+    const job = latestCodeJob(db, task.id);
+    if (!job || job.owner !== member.id || !technicalCodeFailure(db, job)) throw fail(409, 'Hier gibt es gerade nichts zu wiederholen.');
+    let payload = {};
+    try { payload = JSON.parse(job.payload) ?? {}; } catch { /* unreadable payload */ }
+    const agent = payload.agent?.id && activeAgent(task.project, payload.agent.id), run = payload.agent?.run && store.run(payload.agent.run);
+    if (!agent || !run) throw fail(409, 'Wer das programmieren sollte, ist nicht mehr im Team. Beauftrage jemanden im Gespräch.');
+    const instruction = codeInstruction(db, job);
+    if (!instruction) throw fail(409, 'Der Auftrag ist nicht mehr lesbar. Beauftrage jemanden im Gespräch.');
+    const queued = queueAgentCodeRun(db, { member, task, agent, run, instruction, now });
+    return { ok: true, job: queued.job, agent: agent.name, project: task.project };
   }
 
   /** A → B inside a task: B's question is posted in the task conversation and queued for the same person (who pays). */
@@ -941,9 +975,10 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     // In a code task a developer's work ends with his reported code run (then the reviewer's verdict), not with his answer.
     // A code run the person stopped ends there.
     if (taskContract(db, task).kind === 'code' && canCode(activeAgent(project, last.agent)) && chainOf(last.id).review !== true) {
-      const code = db.prepare(`SELECT j.status FROM jobs j JOIN workspace_meta m ON m.key='room:v1:code-reported:'||j.id
+      const code = db.prepare(`SELECT j.id, j.status FROM jobs j JOIN workspace_meta m ON m.key='room:v1:code-reported:'||j.id
         WHERE j.action='codex' AND json_extract(j.payload,'$.agent.run')=? ORDER BY j.created DESC LIMIT 1`).get(last.id);
-      if (!code || code.status === 'cancelled') return null;
+      // A technical failure is not work to report on: Studio said so in the task, the person can press "Nochmal".
+      if (!code || code.status === 'cancelled' || technicalCodeFailure(db, code)) return null;
     }
     if (!db.prepare('SELECT 1 FROM messages WHERE id=? AND channel=? AND author=?').get(sourceMessage, project, owner)) return null;
     metaPut(key, { at: now });
@@ -1266,6 +1301,13 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
       send(steered);
       runMoved(member.id, store.run(body.run).project);
       if (steered.followed) waiting.get(member.id)?.(); // the held-back report-back starts right away
+      return;
+    }
+    if (route === '/api/agent-code/retry') {
+      const body = parse(z.object({ task: id }).strict(), await readJSON(req, 1024));
+      const outcome = transaction(db, () => retryCode(member, body, now));
+      send(outcome);
+      live?.publish({ type: 'room', project: outcome.project });
       return;
     }
     if (route === '/api/agent-runs/cancel') {
