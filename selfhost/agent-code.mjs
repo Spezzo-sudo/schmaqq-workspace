@@ -168,17 +168,25 @@ export function queueAgentCodeRun(db,{member,task,agent,run,instruction,now=Date
 }
 
 /**
- * Did a finished code run fail for technical reasons, that is Studio's problem and not the team's work (13.12.2026)?
- * Yes when the run itself failed or was cut off, or when it changed nothing and its own words show it could not work
- * at all (the program did not start, the copy is broken, no access, no network). A run that changed files never counts:
- * its result is real work, whatever it says.
+ * Why a finished code run failed, from what the runner and the job recorded, never from the model's prose (review,
+ * 13.12.2026): null (it worked or simply ended), 'auth' (the person's ChatGPT sign-in for coding is missing or expired)
+ * or 'technical' (Studio's problem). Signals: the job failed or was cut off; or it changed nothing and its events show
+ * Codex itself failing (an "error" event) or a command that could not be executed at all. A run that changed files is
+ * real work, whatever it says; a run that ended normally with a question or an explanation is the colleague's answer.
  */
-export const TECHNICAL_SIGNS=/host executable was not found|konnte nicht (?:starten|gestartet werden|ausgeführt werden)|Ausführungsdienst|\.git\b|\bworktree|not a git repository|permission denied|keine berechtigung|operation not permitted|\bproxy\b|network (?:error|is unreachable)|netzwerk|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|connection (?:refused|reset)|could not resolve host|\bsandbox\b/i;
-export function technicalFailure({status,output='',error='',files=[]}){
- if(status==='cancelled')return false;
- if(status==='failed'||status==='interrupted')return true;
- return status==='completed'&&!files.length&&TECHNICAL_SIGNS.test(String(output)+'\n'+String(error));
+export const AUTH_SIGNS=/\b40[13]\b[^\n]{0,200}(?:auth\.openai\.com|chatgpt\.com)|(?:auth\.openai\.com|chatgpt\.com)[^\n]{0,200}\b40[13]\b|\bunauthori[sz]ed\b|\b(?:access |refresh |auth )?token (?:has )?(?:expired|invalid|revoked)\b|\blog ?in (?:required|expired|again)\b|\bplease (?:re-?)?log ?in\b|\bre-?login\b|\bnot (?:signed|logged) in\b|Anmeldung (?:für Programmierläufe|abgelaufen|verbinden)|mit deinem ChatGPT-Konto anmelden/i;
+export const EXEC_SIGNS=/host executable was not found|failed to spawn|spawn \S+ ENOENT|No such file or directory \(os error \d+\)|exec(?:ution)? failed|fatal: not a git repository|fatal: [^\n]*\.git\b|exit (?:code|status):? 128\b|sandbox (?:error|denied|failed)|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|could not resolve host/i;
+export function codeFailure({status,error='',files=[],events=[]}){
+ if(status==='cancelled')return null;
+ const recorded=events.filter(e=>e&&(e.type==='error'||e.type==='command'&&/\n(?:failed|declined)\b/.test(String(e.text??''))));
+ const signals=[String(error??''),...events.filter(e=>e?.type==='error').map(e=>String(e.text??''))].join('\n');
+ if(status==='failed'||status==='interrupted')return AUTH_SIGNS.test(signals)?'auth':'technical';
+ if(status!=='completed'||files.length)return null;
+ if(events.some(e=>e?.type==='error'))return AUTH_SIGNS.test(signals)?'auth':'technical';
+ return recorded.some(e=>EXEC_SIGNS.test(String(e.text??'')))?'technical':null;
 }
+/** True for both kinds of failure: nobody reviews, the lead does not report back. */
+export const technicalFailure=run=>codeFailure(run)!==null;
 /** The order of the colleague for a code run: stored when queued; for older runs read from the handover package. */
 export function codeInstruction(db,job){
  const stored=metadata(db,'room:v1:code-instruction:'+job.id);
@@ -188,13 +196,23 @@ export function codeInstruction(db,job){
  return at>=0?prompt.slice(at+'(Agent im Team):\n\n'.length).trim().slice(0,4000):'';
 }
 
-/** Words people in Studio never read (docs/OBERFLAECHE.md "Wörter, die es nicht gibt"), as a code run may still write them. */
-const JARGON=/\b(?:commit\w*|committe\w*|branch\w*|diff\w*|worktree\w*|pull[- ]request\w*|git|metadaten|arbeitskopie\w*|worker|runner|deploy\w*|json)\b|\.git\b|`/i;
+/** Words people in Studio never read (docs/OBERFLAECHE.md "Wörter, die es nicht gibt"), exactly these words: "Differenz"
+ * or "Branche" are fine (review, 13.12.2026). Each with a plain word for the rare case it has to stay. */
+const SOFT=[[/\.git\b/gi,'Versionsverwaltung'],[/\bgit-metadaten\b/gi,'Verwaltungsdaten'],[/\bpull[- ]requests?\b/gi,'Freigabe-Anfrage'],
+ [/\b(?:commits?|committe[tn]?|committed)\b/gi,'Speicherstand'],[/\bbranch(?:es)?\b/gi,'Stand'],[/\bdiffs?\b/gi,'Änderung'],
+ [/\bworktrees?\b/gi,'Kopie'],[/\barbeitskopien?\b/gi,'Kopie'],[/\bgit\b/gi,'Versionsverwaltung'],[/\bmetadaten\b/gi,'Verwaltungsdaten'],
+ [/\b(?:worker|runner)s?\b/gi,'Server'],[/\bdeploy(?:s|ment|ed)?\b/gi,'Veröffentlichung'],[/\bjson\b/gi,'Datei']];
+const hasJargon=text=>SOFT.some(([word])=>{word.lastIndex=0;return word.test(text);});
+const soften=text=>SOFT.reduce((t,[word,plain])=>t.replace(word,plain),text);
 /**
- * The code run's own words as people read them (13.12.2026): at most three sentences, without sentences that carry
- * developer words. The full text stays with the job (result and events) for whoever needs it.
+ * The code run's own words as people read them (13.12.2026): at most three sentences, sentences with developer words
+ * left out (file names in backticks keep their names). If that would leave nothing, or `keepReason` (a run that changed
+ * nothing: its reason must never get lost), the first sentences stay with those words softened. The full text stays
+ * with the job (result and events).
  */
-export function plainReport(text){
- const sentences=String(text??'').replace(/\s+/g,' ').trim().split(/(?<=[.!?])\s+/);
- return sentences.map(x=>x.trim()).filter(x=>x&&!JARGON.test(x)).slice(0,3).join(' ').slice(0,600);
+export function plainReport(text,{keepReason=false}={}){
+ const sentences=String(text??'').replace(/`([^`]*)`/g,'$1').replace(/`/g,'').replace(/\s+/g,' ').trim().split(/(?<=[.!?])\s+/).map(x=>x.trim()).filter(Boolean);
+ const plain=sentences.filter(x=>!hasJargon(x)).slice(0,3);
+ const kept=keepReason&&plain.length<Math.min(sentences.length,3)||!plain.length?sentences.slice(0,keepReason?3:2).map(soften):plain;
+ return kept.join(' ').slice(0,600);
 }

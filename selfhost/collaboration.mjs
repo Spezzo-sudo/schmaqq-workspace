@@ -42,7 +42,7 @@ export function taskJobState(db,taskId){
  if(jobs.action==='codex'&&(jobs.status!=='completed'||metadata(db,'room:v1:code-failed:'+jobs.id))){
   const agent=JSON.parse(db.prepare('SELECT payload FROM jobs WHERE id=?').get(jobs.id).payload??'{}')?.agent;
   if(agent?.run)return {lastFailure:{id:jobs.id,action:'codex',owner:jobs.owner,ownerName:jobs.ownerName,at:jobs.created,interrupted:jobs.status==='interrupted',
-   technical:true,agent:typeof agent.name==='string'?agent.name.slice(0,80):'',text:'Das Programmieren hat aus technischen Gründen nicht geklappt.',detail:''}};
+   technical:true,auth:metadata(db,'room:v1:code-failed:'+jobs.id)?.kind==='auth',agent:typeof agent.name==='string'?agent.name.slice(0,80):'',text:'Das Programmieren hat aus technischen Gründen nicht geklappt.',detail:''}};
  }
  if(jobs.status==='completed')return {lastFailure:null};
  let result={};try{result=JSON.parse(jobs.result??'{}')??{};}catch{}

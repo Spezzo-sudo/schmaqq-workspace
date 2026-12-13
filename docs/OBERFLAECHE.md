@@ -114,6 +114,8 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
     keinen Zugriff o. Ä.): „Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir. „Nochmal“
     gibt Lukas denselben Auftrag noch einmal.“ mit **„Nochmal“** (derselbe Auftrag, derselbe Kollege). Die anderen im
     Projekt lesen nur „Bei Marco hat das Programmieren aus technischen Gründen nicht geklappt.“ Die Aufgabe bleibt, wie sie war.
+  - ChatGPT-Anmeldung fürs Programmieren abgelaufen: „Deine ChatGPT-Anmeldung fürs Programmieren ist abgelaufen. Bitte neu
+    verbinden (Mein Konto → KI-Zugänge), dann „Nochmal“.“ mit **„Nochmal“**; dieselbe Zeile schreibt Studio ins Gespräch.
   - Sonstige Aufgabe: „Erledigt“.
 - Darunter **das Gespräch** inklusive Agent ↔ Agent, Kette mit Zähler, Stopp, Weitermachen.
   Antwortet ein Kollege auf eine Aufgabe, die ihm ein Agent gegeben hat, ist seine Antwort das Ergebnis der Aufgabe; sie steht dann auf „Zum Freigeben“ bzw. „Fertig – bitte abschliessen“. Im Projektchat steht dazu nur eine kurze Zeile.
@@ -125,7 +127,9 @@ Kopf: „Markus mit Otto“ bzw. „Markus und Lena“, darunter „fürs Team s
   Scheitert das Programmieren aus technischen Gründen, schreibt **Studio selbst** (nicht der Kollege) eine Zeile ins
   Gespräch: „Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir; der Inhaber von Studio
   sieht es im Protokoll.“ Nur der Inhaber von Studio kann darunter „Einzelheiten“ aufklappen (die Meldung des Programms,
-  wörtlich). Danach prüft niemand, und Herr Grau meldet sich nicht zurück: ein technischer Fehler ist keine Arbeit fürs Team.
+  wörtlich; auch Fehlertext und Fehler- und Befehlszeilen des Laufs sehen nur er und die Person, die ihn gestartet hat). Endet ein Lauf
+  ohne Änderung mit einer Rückfrage oder Erklärung, ist das Lukas' Antwort („Ich habe nichts geändert.“ und sein Grund),
+  kein Fehler. Nach einem technischen Fehler prüft niemand, und Herr Grau meldet sich nicht zurück: ein technischer Fehler ist keine Arbeit fürs Team.
 - Hat die Entwicklung schon gearbeitet, steht unter dem Kasten eine leise Zeile **Verbrauch** („Verbrauch der Entwicklung (3 Aufträge): 120 Tsd. neu gelesen · 80 Tsd. aus dem Zwischenspeicher · 4 Tsd. geschrieben“). Die Zahlen meldet Codex pro Lauf; Studio addiert sie pro Aufgabe. Ohne Meldung steht keine Zeile.
 - „Worum es geht“ (Beschreibung, Fertig wenn) eingeklappt oben.
 - ⋯ : Bearbeiten (Titel, Beschreibung, Fertig wenn), Wieder öffnen, Löschen (nur Ersteller/Admin).

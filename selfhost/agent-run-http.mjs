@@ -5,7 +5,7 @@ import { can, requirePermission } from './project-roles.mjs';
 import { agentsFor, buildRoomContext, listRoomTasks, insertRoomTask } from './room-http.mjs';
 import { unansweredRequests, agentRunStore, ensureAgentRunSchema } from './agent-run-store.mjs';
 import { ensureChatSchema, inheritScope, isShared, privateScope } from './chat-scope.mjs';
-import { codeInstruction, codeReadiness, codeRunBlocker, plainReport, queueAgentCodeRun, technicalFailure } from './agent-code.mjs';
+import { codeInstruction, codeReadiness, codeRunBlocker, codeFailure, plainReport, queueAgentCodeRun } from './agent-code.mjs';
 import { readWebPage, WEB_URL_LIMITS } from './web-read.mjs';
 import { latestGeneralResult, storeMetadata, taskContract } from './team-model.mjs';
 import { MODEL_ID, catalogEffort, readCatalog, writeCatalog } from './model-catalog.mjs';
@@ -172,6 +172,8 @@ const TOOL_IDS = Object.keys(TOOLS);
 /** What Studio says in a task when a code run failed for technical reasons: once, as Studio, never as the colleague. */
 /** A colleague's whole answer when it started a code run: neutral, no promise (13.12.2026). */
 export const CODING_LINE = 'Ich setze das jetzt um.';
+/** The person's ChatGPT sign-in for coding ran out during a run: something she can fix, so it says how (review, 13.12.2026). */
+export const AUTH_LINE = 'Deine ChatGPT-Anmeldung fürs Programmieren ist abgelaufen. Bitte neu verbinden (Mein Konto → KI-Zugänge), dann „Nochmal“.';
 export const TECHNICAL_LINE = 'Das Programmieren hat aus technischen Gründen nicht geklappt. Das liegt nicht an dir; der Inhaber von Studio sieht es im Protokoll.';
 // What the lead may do when he reports back after a hand-over: read and propose, nothing else.
 const FOLLOW_UP_TOOLS = ['project.read_context', 'task.propose', 'plan.propose'];
@@ -788,11 +790,15 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
     // A technical failure is Studio's, not the colleague's (13.12.2026): one line from Studio in the task, the raw words
     // only for the owner of Studio; nobody is asked to review, the lead does not report back, the task stays as it is.
     // The task's "Jetzt" offers "Nochmal" (the same order for the same colleague).
-    if (technicalFailure({ status: job.status, output: said, error: result.error, files })) {
+    // Judged from what the runner and the job recorded, never from the model's words (review, 13.12.2026).
+    const events = db.prepare('SELECT type,text FROM job_events WHERE job=? ORDER BY seq').all(job.id);
+    const failure = codeFailure({ status: job.status, error: result.error, files, events });
+    if (failure) {
       const detail = String(result.error ?? '').trim() || said || (job.status === 'interrupted' ? 'Der Lauf wurde unterbrochen.' : '');
-      metaPut('room:v1:code-failed:' + job.id, { task: task.id, agent: agent.id, run: run.id, detail: detail.slice(0, 1500), at: now });
+      const seen = events.filter(e => e.type === 'error' || e.type === 'command').map(e => e.text).join('\n').slice(-1500);
+      metaPut('room:v1:code-failed:' + job.id, { task: task.id, agent: agent.id, run: run.id, kind: failure, detail: [detail, seen].filter(Boolean).join('\n\n').slice(0, 3000), at: now });
       const line = randomUUID();
-      db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(line, job.project, job.owner, TECHNICAL_LINE, now);
+      db.prepare('INSERT INTO messages VALUES(?,?,?,?,?)').run(line, job.project, job.owner, failure === 'auth' ? AUTH_LINE : TECHNICAL_LINE, now);
       db.prepare('INSERT INTO workspace_meta(key,value) VALUES(?,?)').run('room:v1:message:' + line, JSON.stringify({
         kind: 'system', origin: 'studio', replyTo: null, topicTask: task.id, codeJob: job.id, runId: run.id, chain: root
       }));
@@ -811,7 +817,9 @@ export function createAgentRunRoute({ db, user, readJSON, parse, workers = [], l
         + '\n\nGeändert: ' + files.slice(0, 8).join(', ') + (files.length > 8 ? ` und ${files.length - 8} weitere` : '')
         + (reviewer ? '\n\n@' + reviewer.name + ' bitte prüf die Änderung.' : '\n\nDu siehst sie unter „Prüfen“ und gibst sie frei.');
     } else if (job.status === 'completed') {
-      body = 'Ich habe nichts geändert.' + (plain ? '\n\n' + plain : '');
+      // A run that ended normally without a change: its reason or question is the colleague's answer, never dropped.
+      const reason = plainReport(said, { keepReason: true });
+      body = 'Ich habe nichts geändert.' + (reason ? '\n\n' + reason : '');
     } else {
       body = 'Abgebrochen. Was schon geändert war, bleibt erhalten.';
     }

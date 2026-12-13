@@ -16,8 +16,12 @@ async function fixture(t){
  const alice={id:randomUUID(),name:'Alice',session:randomBytes(32).toString('base64url')};
  store.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run(alice.id,'Alice','alice@fixture.invalid',passwordHash('fixture-password-not-for-real'),'owner',Date.now());
  store.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(alice.session),alice.id,Date.now()+120000);
+ // Bob: an ordinary member, invited to the project only where a test asks for it (members:true).
+ const bob={id:randomUUID(),name:'Bob',session:randomBytes(32).toString('base64url')};
+ store.prepare('INSERT INTO members VALUES(?,?,?,?,?,?)').run(bob.id,'Bob','bob@fixture.invalid',passwordHash('fixture-password-not-for-real'),'member',Date.now());
+ store.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(bob.session),bob.id,Date.now()+120000);
  store.close();
- alice.cookie='studio_session='+alice.session;
+ alice.cookie='studio_session='+alice.session;bob.cookie='studio_session='+bob.session;
  const worker={owner:alice.id,token:randomBytes(32).toString('base64url')};
  const app=createStudioServer({filename,origin,previewOrigin:'http://127.0.0.1:49152',resetMailer:null,hermesWorkers:[worker]});
  await new Promise((resolve,reject)=>{app.server.once('error',reject);app.server.listen(0,'127.0.0.1',resolve);});
@@ -25,13 +29,13 @@ async function fixture(t){
  const host='http://127.0.0.1:'+app.server.address().port;
  const post=async(route,body,{cookie,token}={})=>{const r=await fetch(host+route,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{}),...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};};
  const get=async(route)=>{const r=await fetch(host+route,{headers:{Cookie:alice.cookie}});return {status:r.status,data:await r.json()};};
- return {app,alice,worker,post,get};
+ return {app,alice,bob,worker,post,get,host};
 }
 
 /** A project "Klimafinder" with lead, Lukas (Entwicklung) and optionally Frau Kern (Prüfung), a code task and a Werkstatt. */
-export async function klimafinder(t,{reviewer=true}={}){
+export async function klimafinder(t,{reviewer=true,members=false}={}){
  const f=await fixture(t),{alice}=f,w={token:f.worker.token};
- const project=(await f.post('/api/room',{action:'create',id:randomUUID(),title:'Klimafinder 3.0',description:'Menschen finden in\nzwei Minuten ihr Klimaprojekt.'},{cookie:alice.cookie})).data.project;
+ const project=(await f.post('/api/room',{action:'create',id:randomUUID(),title:'Klimafinder 3.0',description:'Menschen finden in\nzwei Minuten ihr Klimaprojekt.',...(members?{members:[f.bob.id]}:{})},{cookie:alice.cookie})).data.project;
  const perms={readProject:true,writeMessages:true,manageTasks:false,editCode:false,prepareReviews:false,delegateAgents:false};
  const hire=(name,role)=>f.post('/api/room',{action:'agent',id:randomUUID(),project,name,role,avatarPresetId:'otto',model:'x',permissions:perms},{cookie:alice.cookie}).then(r=>r.data.agentId);
  const lukas=await hire('Lukas','developer'),kern=reviewer?await hire('Frau Kern','reviewer'):null;

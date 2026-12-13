@@ -475,14 +475,20 @@ export function createStudioServer({oidcProvider,githubProvider,pullRequestReade
     if(!job)throw fail(404,'Auftrag fehlt.');if(job.action==='codex-account'&&job.owner!==m.id)throw fail(403,'Die ChatGPT-Anmeldung sieht nur die eigene Person.');if(job.action!=='codex-account')requirePermission(db,m,job.project,'view');if(job.action==='local-ai'&&job.owner!==m.id&&!db.prepare('SELECT id FROM devices WHERE id=? AND owner=?').get(job.device,m.id))throw fail(403,'KI-Anfrage ist nur für Absender und Rechnerbesitzer sichtbar.');if(['files','read-file','save-file','create-file'].includes(job.action)&&job.owner!==m.id)throw fail(403,'Dateiinhalte sind nur in der eigenen Arbeitskopie verfügbar.');
     // Results come from the executor itself; say so, so nobody mistakes them for an independent check.
     const executor=db.prepare('SELECT name FROM devices WHERE id=?').get(job.device),kind=deviceHost(db,job.device)?.kind==='server'?'server':'pc';
-    send({job:{...job,payload:JSON.parse(job.payload),result:job.result?JSON.parse(job.result):null,executor:{name:executor?.name??null,kind},resultSource:'Vom Ausführer gemeldet, nicht unabhängig geprüft. Vor einer Veröffentlichung prüft die zweite Person bzw. CI.'}});return;
+    // A code run's own words (its error and final message) may carry paths and raw failures: only for the person whose
+    // run it is and the owner of Studio. Everyone else reads the task's plain report (review, 13.12.2026).
+    let shown=job.result?JSON.parse(job.result):null;
+    if(job.action==='codex'&&shown&&typeof shown==='object'&&job.owner!==m.id&&db.prepare('SELECT role FROM members WHERE id=?').get(m.id)?.role!=='owner'){const {error,output,...rest}=shown;shown=rest;}
+    send({job:{...job,payload:JSON.parse(job.payload),result:shown,executor:{name:executor?.name??null,kind},resultSource:'Vom Ausführer gemeldet, nicht unabhängig geprüft. Vor einer Veröffentlichung prüft die zweite Person bzw. CI.'}});return;
    }
    if(route==='/api/development/events'&&method==='GET'){
     const m=user(req);const jid=parse(id,url.searchParams.get('job'));
     const eventJob=db.prepare('SELECT * FROM jobs WHERE id=?').get(jid);if(!eventJob)throw fail(404,'Auftrag fehlt.');if(eventJob.action==='codex-account'&&eventJob.owner!==m.id)throw fail(403,'Die ChatGPT-Anmeldung sieht nur die eigene Person.');if(eventJob.action!=='codex-account')requirePermission(db,m,eventJob.project,'view');if(eventJob.action==='local-ai'&&eventJob.owner!==m.id&&!db.prepare('SELECT id FROM devices WHERE id=? AND owner=?').get(eventJob.device,m.id))throw fail(403,'KI-Auftrag ist privat.');
     if(['files','read-file','save-file','create-file'].includes(eventJob.action)&&eventJob.owner!==m.id)throw fail(403,'Dateiprotokolle sind nur in der eigenen Arbeitskopie verfügbar.');
+    // Error lines and command output of a code run carry raw failures: only for its person and the owner of Studio.
+    const rawHidden=eventJob.action==='codex'&&eventJob.owner!==m.id&&db.prepare('SELECT role FROM members WHERE id=?').get(m.id)?.role!=='owner';
     const after=parse(z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER),url.searchParams.get('after')??0);
-    send({events:db.prepare('SELECT seq,type,text,created FROM job_events WHERE job=? AND seq>? ORDER BY seq').all(jid,after)});return;
+    send({events:db.prepare('SELECT seq,type,text,created FROM job_events WHERE job=? AND seq>? ORDER BY seq').all(jid,after).filter(e=>!rawHidden||!['error','command','output'].includes(e.type))});return;
    }
    if(route==='/api/development'){
     const m=user(req);

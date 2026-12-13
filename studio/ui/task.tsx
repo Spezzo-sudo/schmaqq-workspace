@@ -41,7 +41,7 @@ export function TaskScreen({studio}:{studio:Studio}){
   ready:task.completion.ready,requiresReview:contract.kind==='code'||contract.requiresReview,activeJob:busy||detail.activeJobs[0]?.action,activeBehind:detail.activeJobs[0]?.behind,activeAgent:busy?undefined:detail.activeJobs.find(j=>j.agentName)?.agentName??undefined,
   result:result?{shared:result.shared,state:result.state,integrated:result.integrated,stale,mine:result.owner===me.id,automatic:result.workflow==='pull-request',dropped:review?.dropped}:null,
   hasCopy:!!myCopy,hasWorkshop:!!server||!!myCopy,hasChange:myCopy?.changed,behind:myCopy?.behind,
-  failure:busy?null:detail.lastFailure?{action:detail.lastFailure.action,text:detail.lastFailure.text,detail:detail.lastFailure.detail,mine:detail.lastFailure.owner===me.id,interrupted:detail.lastFailure.interrupted,technical:detail.lastFailure.technical,agent:detail.lastFailure.agent}
+  failure:busy?null:detail.lastFailure?{action:detail.lastFailure.action,text:detail.lastFailure.text,detail:detail.lastFailure.detail,mine:detail.lastFailure.owner===me.id,interrupted:detail.lastFailure.interrupted,technical:detail.lastFailure.technical,auth:detail.lastFailure.auth,agent:detail.lastFailure.agent}
    :review?.mergeWait?{action:'integrate',text:'Die Änderung konnte nicht übernommen werden.',detail:review.mergeWait.reason,mine:result?.owner===me.id||access.admin}:null,
   awaitingLive:!!task.awaitingLive,liveHow:meta.liveHow,canDevelop:access.develop,canReview:access.review,isAdmin:access.loaded?access.admin:undefined,
   selfApprove:access.selfApprove,alone:access.alone,reviewers:access.loaded?access.reviewers:undefined,agentBusy});

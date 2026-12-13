@@ -94,7 +94,7 @@ export function roleNow({agent,stage=null,task=null,kind=null,followUp=false,tea
   if(stage?.key==='coding')return 'Ein Programmierlauf läuft schon; starte keinen zweiten und versprich kein Ergebnis.';
   if(['review-changes','changes-requested'].includes(stage?.key))return 'Setze die gewünschten Änderungen um; Studio startet dafür einen Programmierlauf.';
   if(['change-ready','review-fits','submitted','approved','taken-over'].includes(stage?.key))
-   return 'Die Änderung liegt vor; prüfen tut '+(reviewer?reviewer.name+' (Prüfung)':'die Person')+', nicht du. Ändere nur, wenn die Person es ausdrücklich will.';
+   return 'Die Änderung liegt vor; prüfen tut '+(reviewer?'die Prüfung':'die Person')+', nicht du. Ändere nur, wenn die Person es ausdrücklich will.';
   return 'Setze die Aufgabe um; Studio startet dafür einen Programmierlauf.';
  }
  if(canReview(agent)||job==='reviewer'){
@@ -107,14 +107,14 @@ export function roleNow({agent,stage=null,task=null,kind=null,followUp=false,tea
  return 'Antworte kurz und hilfreich im Gespräch.';
 }
 
-/** How this team works: fixed, with the names of the lead and the reviewer where there are any. */
+/** How this team works: fixed sentences by job title only; names are people's text and stay among the data. */
 export function teamWay(team=[]){
- const lead=team.find(a=>a.lead),reviewer=team.find(a=>canReview(a));
+ const reviewer=team.find(a=>canReview(a));
  return [
   'Menschen nennen die Ziele und entscheiden.',
-  'Die Leitung'+(lead?' ('+line(lead.name,60)+')':'')+' plant, schlägt Aufgaben und Kollegen vor; sie programmiert und recherchiert nie selbst.',
+  'Die Leitung plant, schlägt Aufgaben und Kollegen vor; sie programmiert und recherchiert nie selbst.',
   'Die Entwicklung ändert Code nur in einem Programmierlauf, den eine Person gestartet hat.',
-  reviewer?'Die Prüfung ('+line(reviewer.name,60)+') prüft jede Änderung automatisch nach dem Programmierlauf; die Entwicklung prüft nie ihre eigene Änderung.'
+  reviewer?'Die Prüfung prüft jede Änderung automatisch nach dem Programmierlauf; die Entwicklung prüft nie ihre eigene Änderung.'
    :'Eine Prüfung gibt es im Team noch nicht: die Person prüft jede Änderung selbst; die Entwicklung prüft nie ihre eigene Änderung.',
   'Eine Person gibt die Änderung frei und übernimmt sie.',
   'Nur Menschen stellen etwas online.',
@@ -132,6 +132,8 @@ export function situation(db,{project,task=null,agent,team=[],followUp=false}){
  return {
   mission:{title:line(project?.title,160),goal:line(project?.description,400)},
   way:teamWay(team),
+  // Trusted, Studio's own words: which jobs the team has. Names, title and goal go to the data part (review, 13.12.2026).
+  jobs:[...new Set(team.map(jobTitle))],
   team:team.slice(0,20).map(a=>({name:line(a.name,60),job:jobTitle(a)})),
   ...(task?{task:{title:line(task.title,160),stage:stage.key,text:stage.text}}:{}),
   role:roleNow({agent,stage,task,kind,followUp,team})

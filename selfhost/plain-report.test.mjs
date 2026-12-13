@@ -18,8 +18,18 @@ test('plain report: Codex is asked last for three plain sentences without develo
 test('plain report: sentences with developer words stay with the job, at most three sentences reach people',()=>{
  assert.equal(plainReport('Ich habe den Footer-Text in site/footer.html geändert. Den Commit habe ich nicht gemacht. Die Seite zeigt den neuen Text. Du kannst es jetzt unter „Anschauen“ ansehen. Noch ein Satz.'),
   'Ich habe den Footer-Text in site/footer.html geändert. Die Seite zeigt den neuen Text. Du kannst es jetzt unter „Anschauen“ ansehen.');
- assert.equal(plainReport('Siehe `git diff`. Branch ist sauber.'),'');
  assert.equal(plainReport(''),'');
+});
+
+test('plain report: file names in backticks stay, only exact developer words count, a reason is never lost',()=>{
+ assert.equal(plainReport('Ich habe `site/footer.html` geändert. Die Differenz zur Branche ist klein.'),
+  'Ich habe site/footer.html geändert. Die Differenz zur Branche ist klein.','backticks go, names stay; Differenz and Branche are plain German');
+ // Filtering would leave nothing: the first two sentences stay, with the words softened.
+ assert.equal(plainReport('Siehe `git diff`. Branch ist sauber. Noch ein Satz mit Commit.'),'Siehe Versionsverwaltung Änderung. Stand ist sauber.');
+ // A run that changed nothing: its reason is kept, softened, never dropped.
+ assert.equal(plainReport('Die .git-Datei fehlt, deshalb nichts geändert. Bitte sag mir, welchen Footer du meinst.',{keepReason:true}),
+  'Die Versionsverwaltung-Datei fehlt, deshalb nichts geändert. Bitte sag mir, welchen Footer du meinst.');
+ assert.equal(plainReport('Der Text stand schon so da.',{keepReason:true}),'Der Text stand schon so da.');
 });
 
 test('plain report: the task shows the plain words, the job keeps the full text',async t=>{
