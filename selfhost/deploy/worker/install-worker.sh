@@ -73,7 +73,9 @@ ln -sfn "$LIB/releases/$SHA" "$LIB/current.next" && mv -T "$LIB/current.next" "$
 #     and are mounted by the launcher one at a time; jobs never see this folder.
 CODEX_VERSION=0.169.0
 CODEX_INTEGRITY='sha512-o05NyAOCDygSPRo1yinzxvkRSdmsZyBD9E7mbpmjRanSfM8lypqWtQgEo4XfNkwhuCR2aFu8mlGOsQGFXVbVww=='
-if [ "$(uname -m)" = x86_64 ] && [ ! -x "$LIB/codex-$CODEX_VERSION/codex" ]; then
+# Codex runs commands through a helper next to its binary (codex-code-mode-host) and searches with rg; without the
+# helper every command of a code run fails ("host executable was not found", found in the first real run 13.12.2026).
+if [ "$(uname -m)" = x86_64 ] && { [ ! -x "$LIB/codex-$CODEX_VERSION/codex" ] || [ ! -x "$LIB/codex-$CODEX_VERSION/codex-code-mode-host" ]; }; then
   T=$(mktemp -d)
   curl -fsSL --max-time 300 -o "$T/codex.tgz" "https://registry.npmjs.org/@openai/codex/-/codex-$CODEX_VERSION-linux-x64.tgz"
   GOT="sha512-$(openssl dgst -sha512 -binary "$T/codex.tgz" | base64 -w0)"
@@ -81,10 +83,15 @@ if [ "$(uname -m)" = x86_64 ] && [ ! -x "$LIB/codex-$CODEX_VERSION/codex" ]; the
   mkdir "$T/x"; tar --no-same-owner -xzf "$T/codex.tgz" -C "$T/x"
   BIN=$(find "$T/x" -type f -name codex -path '*x86_64*' | head -1)
   [ -n "$BIN" ] || { rm -rf "$T"; echo "Codex binary not found in the package." >&2; exit 1; }
+  HOST=$(find "$T/x" -type f -name codex-code-mode-host -path '*x86_64*' | head -1)
+  RG=$(find "$T/x" -type f -name rg -path '*x86_64*' | head -1)
+  [ -n "$HOST" ] || { rm -rf "$T"; echo "Codex helper codex-code-mode-host not found in the package." >&2; exit 1; }
   install -d -m 755 "$LIB/codex-$CODEX_VERSION.tmp"; install -m 755 -o root -g root "$BIN" "$LIB/codex-$CODEX_VERSION.tmp/codex"
+  install -m 755 -o root -g root "$HOST" "$LIB/codex-$CODEX_VERSION.tmp/codex-code-mode-host"
+  [ -z "$RG" ] || install -m 755 -o root -g root "$RG" "$LIB/codex-$CODEX_VERSION.tmp/rg"
   rm -rf "$LIB/codex-$CODEX_VERSION"; mv "$LIB/codex-$CODEX_VERSION.tmp" "$LIB/codex-$CODEX_VERSION"; rm -rf "$T"
 fi
-if [ -x "$LIB/codex-$CODEX_VERSION/codex" ]; then
+if [ -x "$LIB/codex-$CODEX_VERSION/codex" ] && [ -x "$LIB/codex-$CODEX_VERSION/codex-code-mode-host" ]; then
   ln -sfn "$LIB/codex-$CODEX_VERSION" "$LIB/codex.next" && mv -T "$LIB/codex.next" "$LIB/codex"
 else echo "Codex not installed (architecture $(uname -m)); ChatGPT sign-in stays unavailable."; fi
 install -d -o root -g root -m 700 "$DATA/codex"
